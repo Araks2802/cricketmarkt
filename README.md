@@ -3,7 +3,7 @@
 A Transfermarkt-style database of men's T20 cricketers: every team they have played for, their numbers by league and season,
 IPL fees and (coming) an estimated market value. Built only from free data, updated every day.
 
-Status and roadmap: [PLAN.md](PLAN.md). Data notes, decisions and known gaps: [data/NOTES.md](data/NOTES.md).
+Data notes, decisions and known gaps: [data/NOTES.md](data/NOTES.md).
 
 ## Run it
 

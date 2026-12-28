@@ -5,3 +5,6 @@ data/clean/
 # Kept in the repo on purpose: data/cache/ (Wikidata CC0 and Wikipedia facts; hours to rebuild because of rate limits)
 __pycache__/
 .DS_Store
+
+# Our own notes, never published
+private/
