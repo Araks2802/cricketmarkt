@@ -118,6 +118,19 @@ def main():
         m, b, p = parse(f); Ms.append(m); Bs.extend(b)
         Ps.extend(dict(match_id=m['match_id'], pid=pid, name=nm, team=t) for pid, nm, t in p)
     M = pd.DataFrame(Ms).sort_values(['date', 'match_id']); B = pd.DataFrame(Bs); P = pd.DataFrame(Ps).drop_duplicates(['match_id', 'pid'])
+    # a season played inside one calendar year is named by that year (Cricsheet calls IPL 2008 '2007-08' and IPL 2020 '2020-21');
+    # seasons that cross New Year (BBL, Super Smash) keep their two-year name
+    # Exception: a competition's latest season whose matches so far sit in the first of its two years is still running and will
+    # cross New Year (BBL '2026-27' in December), so it keeps its two-year name.
+    span = M.assign(y=M.date.str[:4]).groupby(['competition', 'season']).agg(n=('y', 'nunique'), y=('y', 'first'), d=('date', 'max'))
+    latest = span.reset_index().sort_values('d').groupby('competition').season.last()
+    def name(c, s):
+        n, y = span.loc[(c, s), 'n'], span.loc[(c, s), 'y']
+        if n != 1: return s
+        if latest.get(c) == s and '-' in s and s.split('-')[0] == y: return s     # still running, will cross New Year
+        return y
+    names = {k: name(*k) for k in span.index}
+    M['season'] = [names[(c, s)] for c, s in zip(M.competition, M.season)]
     PF = performances(B, P, M)
     OUT.mkdir(parents=True, exist_ok=True)
     M.to_parquet(OUT / 'matches.parquet', index=False); B.to_parquet(OUT / 'balls.parquet', index=False); PF.to_parquet(OUT / 'performances.parquet', index=False)

@@ -8,3 +8,6 @@ __pycache__/
 
 # Our own notes, never published
 private/
+
+# built site (made by python site/build.py)
+dist/
