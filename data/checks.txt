@@ -1,0 +1,65 @@
+=== match counts against Cricsheet's published counts ===
+PASS  Indian Premier League: 1243 matches   [published 1243]
+PASS  Big Bash League: 670 matches   [published 670]
+PASS  Pakistan Super League: 357 matches   [published 357]
+PASS  Caribbean Premier League: 445 matches   [published 445]
+PASS  SA20: 130 matches   [published 130]
+PASS  International League T20: 168 matches   [published 168]
+PASS  Major League Cricket: 109 matches   [published 109]
+PASS  Bangladesh Premier League: 469 matches   [published 469]
+PASS  Lanka Premier League: 143 matches   [published 143]
+PASS  Syed Mushtaq Ali Trophy: 828 matches   [published 828]
+PASS  Nepal Premier League: 94 matches   [published 94]
+PASS  Mzansi Super League: 56 matches   [published 56]
+PASS  T20 Blast: 1570 matches   [published 1570]
+PASS  CSA T20 Challenge: 314 matches   [published 314]
+PASS  Super Smash: 270 matches   [published 270]
+PASS  The Hundred: 201 matches   [published 201]
+PASS  T20 International: 3697 matches   [published 3697]
+
+largest competitions in the data:
+competition
+T20 International                                   3697
+T20 Blast                                           1570
+Indian Premier League                               1243
+Syed Mushtaq Ali Trophy                              828
+Big Bash League                                      670
+Bangladesh Premier League                            469
+Caribbean Premier League                             445
+Pakistan Super League                                357
+CSA T20 Challenge                                    314
+Super Smash                                          270
+T20 International (non-official)                     240
+The Hundred                                          201
+International League T20                             168
+Lanka Premier League                                 143
+SA20                                                 130
+Major Clubs T20 Tournament                           121
+Cricket Ireland Inter-Provincial Twenty20 Trophy     111
+Major League Cricket                                 109
+Nepal Premier League                                  94
+Mzansi Super League                                   56
+European T20 Premier League                           31
+CSA Pro20                                              6
+
+by match type and team type:
+match_type  team_type    
+IT20        international     240
+T20         club             7336
+            international    3697
+
+=== consistency ===
+PASS  no duplicate match ids   [11273 matches]
+PASS  one row per player per match   [249,101 rows]
+PASS  batting runs in performances = batter runs in balls, every match
+PASS  bowler wickets in performances = bowler dismissals in balls
+PASS  every batter and bowler in the balls is in a team XI
+PASS  teams have 11 to 13 players listed (substitutes, concussion and impact players)   [7 team-matches outside 11-13: {10: 7}]
+PASS  winner is one of the two teams
+
+results: {'won': 10934, 'no result': 222, 'tie': 117}
+players with an ESPNcricinfo id: 9,282 players, checked in players.csv below
+PASS  every player is in the Cricsheet register   [0 not found]
+   with an ESPNcricinfo id: 100.0% of 9,282
+
+FAILED CHECKS: none

@@ -1,0 +1,7 @@
+# Rebuilt from Cricsheet by `python update.py full` (about 1 GB)
+data/raw/
+data/clean/
+# Not ours to republish: the old Cricbuzz-based auction file and ids.csv are kept on this computer only (they live in data/raw/)
+# Kept in the repo on purpose: data/cache/ (Wikidata CC0 and Wikipedia facts; hours to rebuild because of rate limits)
+__pycache__/
+.DS_Store
