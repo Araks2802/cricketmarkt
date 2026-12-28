@@ -58,7 +58,7 @@ def page(path, title, body, desc=''):
     doc = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{E(title)} · CricketMarkt</title><meta name="description" content="{E(desc or title)}"><link rel="stylesheet" href="/style.css"></head><body>
 <header class="top"><div class="in"><a class="logo" href="/">Cricket<b>Markt</b></a>
-<nav><a href="/leagues/">Leagues</a><a href="/rankings/">Rankings</a><a href="/fees/">IPL fees</a><a href="/about/">About</a></nav>
+<nav><a href="/players/">Players</a><a href="/leagues/">Leagues</a><a href="/rankings/">Rankings</a><a href="/fees/">IPL fees</a><a href="/about/">About</a></nav>
 <div class="search"><input type="search" placeholder="Search players, teams, leagues" aria-label="Search"></div></div></header>
 <main>{body}</main><footer>{FOOT} Data updated {upd}.</footer><script src="/search.js" defer></script></body></html>'''
     d = OUT / path; d.mkdir(parents=True, exist_ok=True); (d / 'index.html').write_text(doc)
@@ -142,7 +142,7 @@ def phase_block(pid):
     bt = table([('', False), ('Phase', False), ('Runs', True), ('Balls', True), ('SR', True), ('Outs', True)], rows_b) if rows_b else '<p class="note">Fewer than 30 balls faced in each phase.</p>'
     wt = table([('', False), ('Phase', False), ('Overs', True), ('Wkts', True), ('Econ', True)], rows_w) if rows_w else '<p class="note">Fewer than 5 overs in each phase.</p>'
     return (f'<div class="card"><h2>By phase of the innings</h2><div class="grid2"><div><b>Batting</b>{bt}</div><div><b>Bowling</b>{wt}</div></div>'
-            f'<p class="note">Powerplay = overs 1-6, middle = 7-15, death = 16-20. At least 30 balls per row. The Hundred is left out (100-ball innings). '
+            f'<p class="note">Powerplay = overs 1-6, middle = 7-15, death = 16-20; in The Hundred, the first 25 balls, the middle 50 and the last 25. At least 30 balls per row. '
             f'Last 24 months = since {RECENT_FROM}.</p></div>')
 
 
@@ -358,7 +358,7 @@ Where another public source gives a different figure, the fee is marked <span cl
 <li>Fees from other leagues are not included yet.</li>
 <li>Batting and bowling style, date of birth and photos only appear where Wikidata or Wikipedia has them.</li></ul>
 <h2>Definitions</h2><p class="note">Balls faced exclude wides. Runs conceded = runs off the bat + wides + no-balls. Bowlers are not credited with run outs.
-Super overs are not counted. Phases: powerplay overs 1-6, middle 7-15, death 16-20 (The Hundred left out of phases).</p></div>'''
+Super overs are not counted. Phases: powerplay overs 1-6, middle 7-15, death 16-20; in The Hundred, the first 25 balls (its powerplay), the middle 50 and the last 25.</p></div>'''
     page('about', 'About the data', body, 'Where CricketMarkt\'s data comes from, and what is missing.')
 
 
@@ -380,6 +380,34 @@ def write_home():
     page('', 'Every T20 cricketer, every team, every fee', body, 'CricketMarkt: T20 cricketers, their teams, stats and IPL fees.')
 
 
+def write_players():
+    """The Players tab: /players.json (one compact row per player) and the page that filters and sorts it in the browser."""
+    last = PF.sort_values('date').groupby('player').tail(1).set_index('player')
+    comps = PF.groupby('player').competition.agg(lambda s: '|'.join(sorted(set(s))))
+    fee = F[F.player_id.notna() & F.price_cr.notna() & F.status.isin(['sold', 'retained'])].sort_values('year').groupby('player_id').tail(1).set_index('player_id')
+    rows = []
+    for r in D.itertuples():
+        pid = r.player_id
+        if pid not in last.index: continue
+        b = BAT_ALL.loc[pid] if pid in BAT_ALL.index else None; w = BOWL_ALL.loc[pid] if pid in BOWL_ALL.index else None
+        lt = last.loc[pid]
+        rnd = lambda v, k: None if v is None or pd.isna(v) else round(float(v), k)
+        rows.append([r.display, URL[pid], r.country if isinstance(r.country, str) else '', int(APPS.get(pid, 0)),
+                     int(b.runs) if b is not None else 0, rnd(b.sr, 1) if b is not None else None,
+                     int(w.wkts) if w is not None else 0, rnd(w.econ, 2) if w is not None else None, lt.date, lt.team_c,
+                     LEAGUE_SHORT.get(lt.competition, lt.competition).upper() if lt.competition in LEAGUE_SHORT else lt.competition,
+                     comps.get(pid, ''), rnd(fee.price_cr[pid], 2) if pid in fee.index else None, int(fee.year[pid]) if pid in fee.index else None])
+    (OUT / 'players.json').write_text(json.dumps(rows, separators=(',', ':'), ensure_ascii=False))
+    body = '''<div class="card"><h1>Players</h1><p class="sub">Every men's T20 player in the data. Filter, then click a column to sort.</p>
+<div class="filters"><input id="pq" type="search" placeholder="Name"><select id="pc"><option value="">All countries</option></select>
+<select id="pl"><option value="">All competitions</option></select>
+<select id="pa"><option value="">Any time</option><option value="365">Played in the last 12 months</option><option value="730">Last 2 years</option></select>
+<select id="pm"><option value="0">Any number of matches</option><option value="10">10+ matches</option><option value="50">50+ matches</option><option value="100">100+ matches</option></select></div>
+<p class="note" id="pn">Loading...</p><div class="scroll"><table id="pt"></table></div>
+<p><button id="pp">← Previous</button> <button id="px">Next →</button></p></div><script src="/players.js" defer></script>'''
+    page('players', 'Players', body, 'Every men\'s T20 player: filter by country, competition and recent form, and sort by runs, wickets and IPL fee.')
+
+
 def write_search(team_keys):
     idx = []
     for r in D.itertuples():
@@ -394,7 +422,7 @@ def write_search(team_keys):
 if __name__ == '__main__':
     if OUT.exists(): shutil.rmtree(OUT)
     OUT.mkdir()
-    for f in ('style.css', 'search.js'): shutil.copy(SITE / f, OUT / f)
+    for f in ('style.css', 'search.js', 'players.js'): shutil.copy(SITE / f, OUT / f)
     players = D.player_id.tolist()
     if SAMPLE:                                                              # the best-known players first, for a quick look
         players = APPS.sort_values(ascending=False).index[:300].tolist()
@@ -408,7 +436,7 @@ if __name__ == '__main__':
         write_team(comp, team, tgroups[(comp, team)])
     print(f'  teams {len(team_keys)}', flush=True)
     for comp, lp in PF.groupby('competition'): write_league(comp, lp)
-    write_league_index(); write_rankings(); write_fees(); write_about(); write_home(); write_search(team_keys)
+    write_league_index(); write_players(); write_rankings(); write_fees(); write_about(); write_home(); write_search(team_keys)
     (OUT / '404.html').write_text((OUT / 'about' / 'index.html').read_text().replace('<h1>About the data</h1>', '<h1>Page not found</h1><p>Try the search box above.</p><h2>About the data</h2>', 1))
     n = sum(1 for _ in OUT.rglob('index.html'))
     print(f'built {n:,} pages into {OUT}')

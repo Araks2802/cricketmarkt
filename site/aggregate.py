@@ -1,7 +1,7 @@
 """Numbers for the site pages, computed once from data/clean/ (about a minute). Used by site/build.py.
 
 All figures are men's T20 (internationals and every league Cricsheet covers). Standard scorecard definitions (see data/NOTES.md).
-Phases: powerplay = overs 1-6, middle = 7-15, death = 16-20. The Hundred (100-ball matches) is left out of phase splits.
+Phases: powerplay = overs 1-6, middle = 7-15, death = 16-20; The Hundred: first 25 balls, middle 50, last 25.
 """
 from pathlib import Path
 import numpy as np
@@ -52,8 +52,11 @@ def phases(M):
     """Per player and phase, career and last 24 months: batting runs, balls, strike rate; bowling balls, runs, wickets, economy."""
     B = pd.read_parquet(C / 'balls.parquet', columns=['match_id', 'over', 'batter', 'bowler', 'runs_bat', 'wides', 'noballs', 'out_player', 'out_kind'])
     B = B.merge(M[['match_id', 'competition', 'date']], on='match_id')
-    B = B[B.competition != 'The Hundred']
-    B['phase'] = pd.cut(B.over, [-1, 5, 14, 19], labels=['Powerplay', 'Middle', 'Death'])
+    # T20: powerplay overs 1-6, middle 7-15, death 16-20. The Hundred (stored as 20 sets of 5 balls): its powerplay is the first
+    # 25 balls (sets 1-5), death the last 25 (sets 16-20), middle the 50 in between.
+    t20 = pd.cut(B.over, [-1, 5, 14, 19], labels=['Powerplay', 'Middle', 'Death'])
+    hun = pd.cut(B.over, [-1, 4, 14, 19], labels=['Powerplay', 'Middle', 'Death'])
+    B['phase'] = t20.where(B.competition != 'The Hundred', hun)
     recent = (pd.Timestamp(M.date.max()) - pd.DateOffset(months=24)).strftime('%Y-%m-%d')
     out = {}
     for lab, x in (('career', B), ('recent', B[B.date >= recent])):

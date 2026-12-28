@@ -68,8 +68,8 @@ PASS  every player is in the Cricsheet register   [0 not found]
 PASS  details file has one row per player   [9,282 rows]
 
 === IPL fees ===
-  2,668 auction rows; players bought, retained or traded matched to Cricsheet: 98.1% of 2,624
-PASS  at least 85% of bought, retained or traded players matched   [98.1%]
+  2,916 auction rows; players bought, retained or traded matched to Cricsheet: 97.2% of 2,872
+PASS  at least 85% of bought, retained or traded players matched   [97.2%]
 PASS  every matched fee points to a real player
 
 FAILED CHECKS: none

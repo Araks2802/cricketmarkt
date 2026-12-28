@@ -41,3 +41,7 @@ footer { max-width: 1180px; margin: 10px auto 30px; padding: 0 18px; font-size: 
 .list > div { padding: 3px 0; } .list .note { margin-left: 4px; }
 td:first-child, td.n { white-space: nowrap; }
 .cols3 { columns: 3 220px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.filters input, .filters select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; background: #fff; }
+.filters input { flex: 1; min-width: 180px; }
+button { padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; font-size: 14px; } button:disabled { opacity: .4; cursor: default; }

@@ -11,7 +11,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 from enrich import get_json
 
 ROOT = Path(__file__).resolve().parents[1]; OUT = ROOT / 'data' / 'cache' / 'wiki_fees'
-TITLES = {y: f'List of {y} Indian Premier League personnel changes' for y in range(2009, 2027)}
+from datetime import date as _date
+# every season from 2009 to next year's (the auction for next season is held in December); a page that does not exist yet is skipped
+TITLES = {y: f'List of {y} Indian Premier League personnel changes' for y in range(2009, _date.today().year + 2)}
 TITLES[2008] = '2008 Indian Premier League player auction'
 
 
