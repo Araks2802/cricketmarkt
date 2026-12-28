@@ -3,7 +3,7 @@
   python site/build.py            # everything (about 2-3 minutes)
   python site/build.py --sample   # 300 players only, for a quick look
 
-Pages: /, /players/<slug>/, /teams/<slug>/, /leagues/<slug>/, /rankings/, /about/, plus /search.json for the search box.
+Pages: /, /players/<slug>/, /teams/<slug>/, /leagues/<slug>/, /rankings/, /fees/, /news/, /about/, plus /search.json for the search box.
 Every page credits its sources in the footer (Cricsheet ODC-BY, Wikipedia CC BY-SA, Wikidata CC0, Commons per photo).
 """
 import html, json, re, shutil, sys, unicodedata
@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 sys.path.insert(0, str(Path(__file__).parent)); sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import aggregate as AG
+import analysis as AN
 from matching import FRANCHISE
 
 ROOT = Path(__file__).resolve().parents[1]; OUT = ROOT / 'dist'; SITE = Path(__file__).parent
@@ -58,7 +59,7 @@ def page(path, title, body, desc=''):
     doc = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{E(title)} · CricketMarkt</title><meta name="description" content="{E(desc or title)}"><link rel="stylesheet" href="/style.css"></head><body>
 <header class="top"><div class="in"><a class="logo" href="/">Cricket<b>Markt</b></a>
-<nav><a href="/players/">Players</a><a href="/leagues/">Leagues</a><a href="/rankings/">Rankings</a><a href="/fees/">IPL fees</a><a href="/about/">About</a></nav>
+<nav><a href="/players/">Players</a><a href="/leagues/">Leagues</a><a href="/rankings/">Rankings</a><a href="/fees/">IPL fees</a><a href="/news/">News</a><a href="/about/">About</a></nav>
 <div class="search"><input type="search" placeholder="Search players, teams, leagues" aria-label="Search"></div></div></header>
 <main>{body}</main><footer>{FOOT} Data updated {upd}.</footer><script src="/search.js" defer></script></body></html>'''
     d = OUT / path; d.mkdir(parents=True, exist_ok=True); (d / 'index.html').write_text(doc)
@@ -113,6 +114,15 @@ BAT_S = AG.batting_table(PF, ['player', 'competition', 'season']); BOWL_S = AG.b
 APPS = PF.groupby('player').match_id.nunique()
 PH, RECENT_FROM = AG.phases(M)
 FEES = F[F.player_id.notna()].copy()
+A = AN.compute(M, PF)
+# news: headlines from public RSS feeds (src/news.py), newest first, with the players each one names
+_nf = ROOT / 'data' / 'cache' / 'news.json'; _nt = ROOT / 'data' / 'clean' / 'news_players.csv'
+NEWS = json.loads(_nf.read_text()) if _nf.exists() else []
+_tags = pd.read_csv(_nt, dtype=str) if _nt.exists() else pd.DataFrame(columns=['link', 'player_id'])
+NEWS_TAGS = _tags.groupby('link').player_id.agg(list).to_dict()
+NEWS_BY_PLAYER = {}
+for _it in NEWS:
+    for _pid in NEWS_TAGS.get(_it['link'], []): NEWS_BY_PLAYER.setdefault(_pid, []).append(_it)
 print('aggregated', flush=True)
 
 
@@ -228,10 +238,145 @@ def recent_block(p):
     return '<div class="card"><h2>Latest matches</h2>' + table([('Date', False), ('Competition', False), ('For', False), ('Against', False), ('Batting', False), ('Bowling', False), ('Result', False)], rows) + '</div>'
 
 
+# ------------------------------------------------------------------ player analysis
+def compare_block(pid):
+    """Percentile bars against peers over the last 24 months, and the strengths and weaknesses they point to."""
+    def bars(measures, df, pc):
+        out = ''
+        for key, label, *_ in measures:
+            p = pc.at[pid, key]
+            if pd.isna(p):
+                out += f'<div class="pc na"><span>{E(label)}</span><div class="bar"></div><b></b><em title="fewer than 60 balls in this phase">–</em></div>'; continue
+            cls = 'hi' if p >= 80 else ('lo' if p <= 20 else '')
+            out += (f'<div class="pc" title="better than {int(p)}% of the group"><span>{E(label)}</span><div class="bar"><i class="{cls}" style="width:{max(p, 2):.0f}%"></i></div>'
+                    f'<b>{int(p)}</b><em>{AN.FMT[key].format(df.at[pid, key])}</em></div>')
+        return out
+    parts = []
+    if pid in A['bat_pct'].index:
+        parts.append(f'<div><b>Batting</b> <span class="note">vs {A["n_bat"]:,} batters</span>{bars(AN.BAT_MEASURES, A["bat"], A["bat_pct"])}</div>')
+    if pid in A['bowl_pct'].index:
+        parts.append(f'<div><b>Bowling</b> <span class="note">vs {A["n_bowl"]:,} bowlers</span>{bars(AN.BOWL_MEASURES, A["bowl"], A["bowl_pct"])}</div>')
+    if not parts:
+        return ''
+    good, bad = AN.strengths(A, pid)
+    sw = ''
+    if good: sw += '<div class="good"><h3>Strengths</h3><ul class="sw">' + ''.join(f'<li>{E(t)}</li>' for t in good) + '</ul></div>'
+    if bad: sw += '<div class="bad"><h3>Weaknesses</h3><ul class="sw">' + ''.join(f'<li>{E(t)}</li>' for t in bad) + '</ul></div>'
+    if not sw: sw = '<p class="note" style="margin-top:10px">No measure in the top or bottom 20% of his group: close to average on all of them.</p>'
+    inner = f'<div class="grid2">{"".join(parts)}</div>{sw}' if len(parts) == 2 else f'<div class="grid2">{parts[0]}<div>{sw}</div></div>'
+    return (f'<div class="card"><h2>How he compares, last 24 months</h2>{inner}'
+            f'<p class="note">Each bar is a percentile: 85 means better than 85% of the group (for economy, balls per wicket and dot balls faced, lower counts as better). '
+            f'The group is every player with {AN.MIN_BALLS}+ balls faced (batting) or bowled (bowling) since {E(A["recent_from"])}, all men\'s T20 competitions together, '
+            f'so openers, finishers, internationals and domestic players share one group. Powerplay and death measures need {AN.MIN_PHASE}+ balls in that phase. '
+            f'Green = top 20%, red = bottom 20%.</p></div>')
+
+
+SCORE_COLS = [('0', 'Dots', '#b8c2cf'), ('1', '1s', '#8aa0b8'), ('23', '2s and 3s', '#5d7fa6'), ('4', '4s', '#1a5fb4'), ('6', '6s', '#1db954')]
+OUT_LABEL = {'caught': 'Caught', 'bowled': 'Bowled', 'lbw': 'LBW', 'run out': 'Run out', 'stumped': 'Stumped', 'caught and bowled': 'Caught and bowled',
+             'hit wicket': 'Hit wicket', 'retired out': 'Retired out', 'obstructing the field': 'Obstructing the field', 'hit the ball twice': 'Hit the ball twice',
+             'handled the ball': 'Handled the ball', 'timed out': 'Timed out'}
+
+
+def scoring_block(pid):
+    sc = A['scoring']
+    left = right = ''
+    if pid in sc.index and sc.loc[pid].sum() >= 60:
+        s = sc.loc[pid]; n = s.sum()
+        vals = {'0': s['0'], '1': s['1'], '23': s['2'] + s['3'] + s['5'], '4': s['4'], '6': s['6']}
+        seg = ''.join(f'<div style="width:{100 * vals[k] / n:.2f}%;background:{c}" title="{E(lab)}: {100 * vals[k] / n:.1f}%">{f"{100 * vals[k] / n:.0f}%" if vals[k] / n >= .06 else ""}</div>' for k, lab, c in SCORE_COLS)
+        leg = ''.join(f'<span><i style="background:{c}"></i>{E(lab)} {100 * vals[k] / n:.1f}%</span>' for k, lab, c in SCORE_COLS)
+        runs = s['1'] + 2 * s['2'] + 3 * s['3'] + 4 * s['4'] + 5 * s['5'] + 6 * s['6']
+        bnd = (4 * s['4'] + 6 * s['6']) / runs * 100 if runs else 0
+        left += (f'<div><b>Every ball he has faced</b> <span class="note">{n:,} balls, career</span><div class="stack">{seg}</div><div class="legend">{leg}</div>'
+                  f'<p class="note">{bnd:.0f}% of his runs come in boundaries.</p></div>')
+    outs = A['outs']
+    if pid in outs.index.get_level_values(0):
+        o = outs.loc[pid].sort_values(ascending=False); n = o.sum()
+        right += ('<div><b>How he gets out</b> <span class="note">' + f'{n:,} dismissals, career</span>'
+                  + table([('Dismissal', False), ('Times', True), ('Share', True)], [[E(OUT_LABEL.get(k, k)), n0(v), f'{100 * v / n:.0f}%'] for k, v in o.items()]) + '</div>')
+    wk = A['wk']
+    if pid in wk.index.get_level_values(0):
+        w = wk.loc[pid].sort_values(ascending=False); n = w.sum()
+        left += ('<div style="margin-top:14px"><b>How his wickets come</b> <span class="note">' + f'{n:,} wickets, career</span>'
+                  + table([('Dismissal', False), ('Wickets', True), ('Share', True)], [[E(OUT_LABEL.get(k, k)), n0(v), f'{100 * v / n:.0f}%'] for k, v in w.items()]) + '</div>')
+    if not left and not right: return ''
+    return f'<div class="card"><h2>How he scores, how he gets out</h2><div class="grid2"><div>{left}</div><div>{right}</div></div><p class="note">Balls faced exclude wides. Retired hurt is not counted as a dismissal.</p></div>'
+
+
+def best_block(p):
+    bi = p[p.batted & (p.runs > 0)].sort_values(['runs', 'balls_faced'], ascending=[False, True]).head(5)
+    bs = p[p.bowled & (p.balls_bowled > 0) & (p.wickets > 0)].sort_values(['wickets', 'runs_conceded', 'balls_bowled'], ascending=[False, True, False]).head(5)
+    if not len(bi) and not len(bs): return ''
+    ov = lambda b: f'{b // 6}.{b % 6}' if b % 6 else str(b // 6)
+    left = table([('Runs', True), ('Balls', True), ('SR', True), ('Against', False), ('Competition', False), ('Date', False)],
+                 [[f'{x.runs}{"*" if x.not_out else ""}', n0(x.balls_faced), n1(100 * x.runs / x.balls_faced) if x.balls_faced else '', tlink(x.competition, x.opp_c), llink(x.competition), E(x.date)] for x in bi.itertuples()]) if len(bi) else '<p class="note">No innings with a run yet.</p>'
+    right = table([('Figures', True), ('Overs', True), ('Econ', True), ('Against', False), ('Competition', False), ('Date', False)],
+                  [[f'{x.wickets}/{x.runs_conceded}', ov(x.balls_bowled), n2(6 * x.runs_conceded / x.balls_bowled), tlink(x.competition, x.opp_c), llink(x.competition), E(x.date)] for x in bs.itertuples()]) if len(bs) else '<p class="note">No wickets yet.</p>'
+    return f'<div class="card"><h2>Best days</h2><div class="grid2"><div><b>Top innings</b>{left}</div><div><b>Best bowling</b>{right}</div></div></div>'
+
+
+def opponents_block(p):
+    g = p.groupby('opp_c')
+    t = pd.DataFrame({'m': g.match_id.nunique(), 'comp': g.competition.agg(lambda s: s.value_counts().index[0])})
+    b = p[p.batted].groupby('opp_c').agg(runs=('runs', 'sum'), balls=('balls_faced', 'sum'), outs=('not_out', lambda s: int((~s).sum())))
+    w = p[p.bowled & (p.balls_bowled > 0)].groupby('opp_c').agg(wb=('balls_bowled', 'sum'), conc=('runs_conceded', 'sum'), wkts=('wickets', 'sum'))
+    t = t.join(b).join(w)
+    t = t[t.m >= 3].sort_values('m', ascending=False).head(12)
+    if len(t) < 2: return ''
+    rows = [[tlink(r.comp, o), n0(r.m), n0(r.runs) if pd.notna(r.runs) else '', n1(r.runs / r.outs) if pd.notna(r.runs) and r.outs else '',
+             n1(100 * r.runs / r.balls) if pd.notna(r.balls) and r.balls else '', n0(r.wkts) if pd.notna(r.wkts) else '',
+             n2(6 * r.conc / r.wb) if pd.notna(r.wb) and r.wb else ''] for o, r in t.iterrows()]
+    return ('<div class="card"><details><summary><h2 style="display:inline">Record against each opponent</h2></summary>'
+            + table([('Opponent', False), ('Matches', True), ('Runs', True), ('Avg', True), ('SR', True), ('Wkts', True), ('Econ', True)], rows)
+            + '<p class="note">Opponents he has played at least 3 times, most-played first, all competitions together.</p></details></div>')
+
+
+def year_chart(years, vals, sub, color, unit):
+    """Inline SVG bar chart: one bar per year, the value above it and a second figure (strike rate or economy) under the year."""
+    n = len(years); bw = 46; W = max(n * bw + 10, 200); H = 170; top = max(vals) or 1
+    out = [f'<svg class="chart" viewBox="0 0 {W} {H}" style="max-width:{W}px" role="img" aria-label="{E(unit)} by year">']
+    for k, (y, v, s) in enumerate(zip(years, vals, sub)):
+        x = 8 + k * bw; h = 100 * v / top; yb = 122 - h
+        out.append(f'<rect x="{x + 6}" y="{yb:.1f}" width="{bw - 14}" height="{max(h, 1):.1f}" rx="3" fill="{color}"><title>{y}: {v:,} {unit}, {s}</title></rect>')
+        out.append(f'<text class="v" x="{x + bw / 2 - 1}" y="{yb - 4:.1f}" text-anchor="middle">{v:,}</text>')
+        out.append(f'<text x="{x + bw / 2 - 1}" y="138" text-anchor="middle">{y}</text><text x="{x + bw / 2 - 1}" y="154" text-anchor="middle">{E(s)}</text>')
+    return ''.join(out) + '</svg>'
+
+
+def form_block(pid):
+    fb, fw = A['form_bat'], A['form_bowl']
+    parts = []
+    if pid in fb.index.get_level_values(0):
+        x = fb.loc[pid].tail(12)
+        if x.runs.sum() >= 50:
+            parts.append('<div><b>Runs per year</b> <span class="note">strike rate underneath</span>' + year_chart(
+                list(x.index), [int(v) for v in x.runs], [f'{100 * r / b:.0f}' if b else '' for r, b in zip(x.runs, x.balls)], '#1a5fb4', 'runs') + '</div>')
+    if pid in fw.index.get_level_values(0):
+        x = fw.loc[pid].tail(12)
+        if x.wkts.sum() >= 10:
+            parts.append('<div><b>Wickets per year</b> <span class="note">economy underneath</span>' + year_chart(
+                list(x.index), [int(v) for v in x.wkts], [f'{6 * c / b:.1f}' if b else '' for c, b in zip(x.conc, x.balls)], '#1db954', 'wickets') + '</div>')
+    if not parts: return ''
+    return f'<div class="card"><h2>Form by year</h2><div class="grid2">{"".join(parts)}</div><p class="note">All T20 competitions, by calendar year; the last 12 years he played.</p></div>'
+
+
+def news_when(s):
+    try: return datetime.fromisoformat(s).strftime('%d %b %Y')
+    except Exception: return ''
+
+
+def news_block(pid):
+    items = NEWS_BY_PLAYER.get(pid, [])[:6]
+    if not items: return ''
+    rows = ''.join(f'<div><a href="{E(it["link"])}" rel="nofollow noopener">{E(it["title"])}</a><div class="meta">{E(it["source"])} · {news_when(it["date"])}</div></div>' for it in items)
+    return (f'<div class="card"><h2>In the news</h2><div class="news">{rows}</div><p class="note">Headlines from the publishers\' public news feeds that name him; '
+            f'each links to the original article. Matched by name, so the odd one may be about someone else. <a href="/news/">All cricket news →</a></p></div>')
+
+
 def write_player(pid, p):
     head, path_html, fees = player_page(pid, p)
-    body = head + '<div class="grid2"><div>' + path_html + '</div><div>' + (fees_block(fees) or '<div class="card"><h2>IPL fees</h2><p class="note">No IPL auction, retention or signing on record.</p></div>') + '</div></div>' \
-        + comp_tables(pid) + phase_block(pid) + season_table(pid) + recent_block(p)
+    body = head + compare_block(pid) + news_block(pid) + '<div class="grid2"><div>' + path_html + '</div><div>' + (fees_block(fees) or '<div class="card"><h2>IPL fees</h2><p class="note">No IPL auction, retention or signing on record.</p></div>') + '</div></div>' \
+        + form_block(pid) + scoring_block(pid) + best_block(p) + comp_tables(pid) + phase_block(pid) + opponents_block(p) + season_table(pid) + recent_block(p)
     d = DET.loc[pid]
     page(URL[pid].strip('/'), d.display, body, f'{d.display}: T20 career, every team, stats by league and season, IPL fees.')
 
@@ -300,10 +445,15 @@ def write_league(comp, lp):
         top_b = sp[sp.batted].groupby('player').runs.sum(); top_w = sp.groupby('player').wickets.sum()
         rows.append([E(s), n0(len(sm)), champ, f'{plink(top_b.idxmax())} {top_b.max():,}' if len(top_b) else '', f'{plink(top_w.idxmax())} {top_w.max()}' if len(top_w) and top_w.max() else ''])
     teams = sorted(lp.team_c.unique())
-    b, w = leaders(lp, 10)
+    lb = AG.batting_table(lp, ['player']).join(lp.groupby('player').match_id.nunique().rename('m')).sort_values('runs', ascending=False).head(10)
+    lw = AG.bowling_table(lp, ['player']).join(lp.groupby('player').match_id.nunique().rename('m')).sort_values(['wkts', 'econ'], ascending=[False, True]).head(10)
+    bat_t = table([('#', True), ('Player', False), ('Matches', True), ('Runs', True), ('Avg', True), ('SR', True), ('100s', True), ('50s', True), ('Best', True)],
+                  [[str(k + 1), plink(p), n0(r.m), n0(r.runs), n1(r.avg), n1(r.sr), n0(r.hundreds), n0(r.fifties), E(r.best)] for k, (p, r) in enumerate(lb.iterrows())])
+    bowl_t = table([('#', True), ('Player', False), ('Matches', True), ('Wkts', True), ('Econ', True), ('Avg', True), ('SR', True), ('Best', True)],
+                   [[str(k + 1), plink(p), n0(r.m), n0(r.wkts), n2(r.econ), n1(r.avg), n1(r.bsr), E(r.best)] for k, (p, r) in enumerate(lw.iterrows())])
     body = (f'<div class="card"><h1>{E(comp)}</h1><div class="sub">{n0(len(lm))} matches · {len(seasons)} seasons · {lp.player.nunique():,} players</div></div>'
             f'<div class="card"><h2>Teams</h2><div class="cols3 list">{"".join(f"<div>{tlink(comp, t_)}</div>" for t_ in teams)}</div></div>'
-            f'<div class="card"><h2>All-time leaders</h2><p><b>Runs:</b> {b}</p><p><b>Wickets:</b> {w}</p></div>'
+            f'<div class="grid2"><div class="card"><h2>Most runs, all time</h2>{bat_t}</div><div class="card"><h2>Most wickets, all time</h2>{bowl_t}</div></div>'
             f'<div class="card"><h2>Seasons</h2>' + table([('Season', False), ('Matches', True), ('Won the final', False), ('Most runs', False), ('Most wickets', False)], rows) + '</div>')
     page(LURL(comp).strip('/'), comp, body, f'{comp}: every season, team and leading player.')
 
@@ -350,7 +500,12 @@ def write_about():
 <li><b>Player facts</b> (date of birth, country, batting and bowling style): <a href="https://www.wikidata.org">Wikidata</a> (CC0) and the infoboxes of
 <a href="https://en.wikipedia.org">Wikipedia</a> (CC BY-SA), matched by ESPNcricinfo id.</li>
 <li><b>IPL fees:</b> Wikipedia's "List of YEAR Indian Premier League personnel changes" pages. Each fee links to the page revision it came from.</li>
-<li><b>Photos:</b> Wikimedia Commons; each photo links to its file page with its author and licence.</li></ul>
+<li><b>Photos:</b> Wikimedia Commons; each photo links to its file page with its author and licence.</li>
+<li><b>News:</b> headlines from the public RSS feeds of ESPNcricinfo, BBC Sport, The Guardian, Sky Sports, ABC Australia, The Hindu and the Indian Express.
+Only the headline, a short summary and a link to the article are shown. A headline is linked to a player when it names him in full, or by a surname no other player has.</li></ul>
+<h2>Player analysis</h2><p class="note">"How he compares" ranks a player against everyone with 300+ balls faced or bowled in the last 24 months, all competitions
+together, as a percentile (higher is always better). A measure in the top 20% is listed as a strength, the bottom 20% as a weakness. Because a domestic
+league and a World Cup count the same, read it as a description of his numbers, not a rating of his quality.</p>
 <h2>Known gaps</h2><ul>
 <li><b>Afghanistan:</b> Cricsheet withholds every match involving Afghanistan, so those matches are missing, including other teams' games against them.</li>
 <li><b>IPL fees:</b> the 2008 auction is not covered; 2009-2013 prices are in US dollars, as the auctions were; retentions are listed only for some years.
@@ -376,8 +531,32 @@ def write_home():
             + ''.join(f'<div>{llink(c)} <span class="note">{n:,} matches</span></div>' for c, n in COMP_N.head(14).items())
             + '<div><a href="/leagues/">All competitions →</a></div></div></div><div class="card"><h2>Most T20 runs</h2>'
             + table([('Player', False), ('Matches', True), ('Runs', True), ('SR', True)], [[plink(p), n0(r.m), n0(r.runs), n1(r.sr)] for p, r in top.iterrows()])
-            + '<p><a href="/rankings/">All rankings →</a></p></div></div>')
+            + '<p><a href="/rankings/">All rankings →</a></p></div></div>'
+            + (f'<div class="card"><h2>Latest news</h2><div class="news">{news_rows(NEWS[:8], summary=False)}</div><p><a href="/news/">All cricket news →</a></p></div>' if NEWS else ''))
     page('', 'Every T20 cricketer, every team, every fee', body, 'CricketMarkt: T20 cricketers, their teams, stats and IPL fees.')
+
+
+def news_rows(items, summary=True):
+    out = ''
+    for it in items:
+        who = [plink(p) for p in NEWS_TAGS.get(it['link'], []) if p in URL]
+        s = it.get('summary') or ''
+        s = s if len(s) <= 220 else s[:220].rsplit(' ', 1)[0] + '…'
+        out += (f'<div><a href="{E(it["link"])}" rel="nofollow noopener">{E(it["title"])}</a>'
+                f'<div class="meta">{E(it["source"])} · {news_when(it["date"])}{" · " + ", ".join(who) if who else ""}</div>'
+                + (f'<p>{E(s)}</p>' if summary and s and s != it['title'] else '') + '</div>')
+    return out
+
+
+def write_news():
+    items = NEWS[:150]
+    srcs = sorted({it['source'] for it in NEWS})
+    body = (f'<div class="card"><h1>Cricket news</h1><p class="sub">The latest {len(items)} cricket headlines from {", ".join(map(E, srcs))}. '
+            'Each headline links to the original article; players it names link to their CricketMarkt pages.</p></div>'
+            f'<div class="card"><div class="news">{news_rows(items) or "<p class=note>No headlines at the moment.</p>"}</div>'
+            '<p class="note">Taken from each publisher\'s public RSS feed: headline, a short summary and the link, never the article itself. '
+            'Players are matched by name, so the odd tag may be wrong. All cricket formats, not only T20.</p></div>')
+    page('news', 'Cricket news', body, 'The latest cricket headlines, linked to the T20 players they mention.')
 
 
 def write_players():
@@ -436,7 +615,7 @@ if __name__ == '__main__':
         write_team(comp, team, tgroups[(comp, team)])
     print(f'  teams {len(team_keys)}', flush=True)
     for comp, lp in PF.groupby('competition'): write_league(comp, lp)
-    write_league_index(); write_players(); write_rankings(); write_fees(); write_about(); write_home(); write_search(team_keys)
+    write_league_index(); write_players(); write_news(); write_rankings(); write_fees(); write_about(); write_home(); write_search(team_keys)
     (OUT / '404.html').write_text((OUT / 'about' / 'index.html').read_text().replace('<h1>About the data</h1>', '<h1>Page not found</h1><p>Try the search box above.</p><h2>About the data</h2>', 1))
     n = sum(1 for _ in OUT.rglob('index.html'))
     print(f'built {n:,} pages into {OUT}')

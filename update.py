@@ -30,6 +30,7 @@ def main(mode):
         if step('src/fees_wiki.py'): sys.exit('fees failed')
     else:
         print('\nno new or changed matches: tables left as they are')
+    if step('src/news.py'): print('news feeds failed: keeping the headlines from the last run')   # never fatal
     with open(ROOT / 'data' / 'checks.txt', 'w') as out:
         rc = subprocess.run([PY, 'src/checks.py'], cwd=ROOT, stdout=out, stderr=subprocess.STDOUT).returncode
     txt = (ROOT / 'data' / 'checks.txt').read_text()
