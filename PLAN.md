@@ -29,10 +29,10 @@ The hardest part is the market value model. Everything else is building and care
 |---|---|---|---|
 | 1 | Stage 1 data: Cricsheet T20, player register, checks | Me | Done |
 | 2 | Player details from Wikidata | Me | Done |
-| 3 | Batting hand and bowling style from Wikipedia | Me | Running (Wikipedia is limiting our requests; it resumes by itself) |
-| 4 | IPL fees rebuilt from Wikipedia's auction pages (2008-2026) | Me | Next |
-| 5 | Check coverage and fees, write up the gaps; you review | Me, then you | After 3 and 4 |
-| 6 | Create an empty GitHub repo `cricketmarkt` (github.com/new, owner Araks2802) | **You** | To do |
+| 3 | Batting hand and bowling style from Wikipedia | Me | Done (4,056 batting, 3,589 bowling) |
+| 4 | IPL fees rebuilt from Wikipedia's auction pages (2009-2026) | Me | Done (2,668 rows, 98% matched) |
+| 5 | Check coverage and fees, write up the gaps; you review | Me, then you | Report sent, waiting for you |
+| 6 | Create an empty GitHub repo `cricketmarkt` (github.com/new, owner Araks2802) | **You** | Done |
 | 7 | Build the site locally: player, team, league, search pages | Me | After 5 |
 | 8 | You look at it locally and say what to change | You | After 7 |
 | 9 | Push to the repo; connect Cloudflare to it like Pranav Analysis | Me (push), **you** (Cloudflare, one time) | After 8 |
