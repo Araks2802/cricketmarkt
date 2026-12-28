@@ -11,7 +11,7 @@ Started 28 Dec 2026. Update with `python update.py` (see the top of that file).
 | Wikidata | Date of birth, country, photo file, English Wikipedia page, matched by ESPNcricinfo id (property P2697) | CC0, no conditions. |
 | Wikipedia (English) | From 'Infobox cricketer': batting hand, bowling style, role; T20I figures used only to check ours | CC BY-SA. Credit Wikipedia and link to the page. Plain facts shown, no article text copied. |
 | Wikimedia Commons | Player photos (links only) | Each photo has its own licence: credit the author and licence next to every photo. |
-| IPL auction history 2008-2026 | Fees, retentions, trades | From the IPL Auction Watch project (Cricbuzz auction pages). Fees are public facts. **Decide before publishing**: keep, or rebuild from Wikipedia's auction articles so no data comes from Cricbuzz. |
+| Wikipedia, 'List of YEAR Indian Premier League personnel changes' (2009-2026) | IPL auction fees, base prices, retentions, drafts, replacement signings | CC BY-SA. Facts only; each row keeps a link to the exact page revision it came from. |
 
 Not used: ESPNcricinfo, Cricbuzz and official league sites (their terms do not allow copying data automatically).
 
@@ -43,5 +43,9 @@ Not used: ESPNcricinfo, Cricbuzz and official league sites (their terms do not a
   Afghanistan. Checked: Virat Kohli is 225 T20I runs short, exactly his five innings against Afghanistan (50, 122*, 29, 0, 24).
   Their franchise league matches (IPL, BBL and others) are all there.
 - Cricsheet does not cover every league or every season (for example, some smaller domestic T20s).
-- IPL fees for 2008-2017 hold only about 20 players a year. Fees for other leagues are not in yet (Stage 3).
+- IPL fees: 2008 has no Wikipedia page, so it is missing. 2009-2013 prices are in US dollars, as the auctions were. Retentions are
+  tabulated on Wikipedia only for some years (2009, 2011, 2014, 2018-2026). 20 rows where another public source gives a different
+  figure are flagged `disputed` (data/checked/fees_disputed.csv) and kept out of the market value model. Checked against an
+  independent auction file for 2018-2026: same team for 100% of 1,850 player-years, same price for about 99%.
+- Fees for other leagues are not in yet (Stage 3).
 - Batting hand and bowling style exist only for players with a Wikipedia infobox.

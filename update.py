@@ -26,7 +26,8 @@ def main(mode):
     if changed or mode in ('full', 'refresh') or not (ROOT / 'data' / 'clean' / 'performances.parquet').exists():
         if step('src/build.py'): sys.exit('build failed')
         if step('src/enrich.py', *(['refresh'] if mode == 'refresh' else [])): sys.exit('enrich failed')
-        if step('src/fees.py'): sys.exit('fees failed')
+        step('src/wiki_fees_fetch.py', 'refresh' if mode == 'refresh' else 'recent')   # a Wikipedia hiccup is not fatal: cached pages are used
+        if step('src/fees_wiki.py'): sys.exit('fees failed')
     else:
         print('\nno new or changed matches: tables left as they are')
     with open(ROOT / 'data' / 'checks.txt', 'w') as out:

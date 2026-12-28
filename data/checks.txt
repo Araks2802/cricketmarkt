@@ -62,4 +62,14 @@ players with an ESPNcricinfo id: 9,282 players, checked in players.csv below
 PASS  every player is in the Cricsheet register   [0 not found]
    with an ESPNcricinfo id: 100.0% of 9,282
 
+=== player details coverage ===
+  all players: dob 57%, country 43%, title 54%, batting 44%, bowling 39%, photo 11%
+  active in the main leagues since 2024 (5+ matches): 2,887: dob 55%, country 40%, title 48%, batting 45%, bowling 40%, photo 15%
+PASS  details file has one row per player   [9,282 rows]
+
+=== IPL fees ===
+  2,668 auction rows; players bought, retained or traded matched to Cricsheet: 98.1% of 2,624
+PASS  at least 85% of bought, retained or traded players matched   [98.1%]
+PASS  every matched fee points to a real player
+
 FAILED CHECKS: none
