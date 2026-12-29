@@ -86,3 +86,29 @@ svg.radar { max-width: 500px; margin: 0 auto; } svg.scatter .lab { font-size: 11
 .msl label[hidden] { display: none; }
 .filters .msl input[type=checkbox] { flex: none; min-width: 0; width: auto; padding: 0; margin: 0 6px 0 0; vertical-align: -1px; }
 .filters .msp input[type=search] { min-width: 0; }
+/* against par */
+.pars { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.par { background: var(--bg); border-radius: 8px; padding: 8px 12px; } .par b { display: block; font-size: 20px; color: var(--navy); } .par span { font-size: 12px; color: var(--muted); }
+/* chips (news competitions, players quick views) */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.chips button { border-radius: 99px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.chips button span { color: var(--muted); font-weight: 400; margin-left: 2px; } .chips button.on { background: var(--navy); color: #fff; border-color: var(--navy); } .chips button.on span { color: #cfe0f5; }
+/* news page */
+.newsgrid { display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; } @media (max-width: 900px) { .newsgrid { grid-template-columns: 1fr; } }
+.news h3.day { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 16px 0 4px; padding-bottom: 4px; border-bottom: 2px solid var(--line); }
+.news h3.day:first-child { margin-top: 0; }
+.news .item { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.news .src { color: #fff; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 4px 6px; text-align: center; align-self: start; line-height: 1.25; }
+.news a.hl { font-weight: 650; font-size: 15px; color: var(--ink); } .news a.hl:hover { color: #1a5fb4; } .news .ext { color: var(--muted); font-size: 12px; }
+.news .who { margin-left: 4px; } .pchip { display: inline-block; font-size: 12px; background: #eef4ff; border-radius: 99px; padding: 1px 8px; margin: 2px 4px 0 0; }
+@media (max-width: 560px) { .news .item { grid-template-columns: 1fr; gap: 4px; } .news .src { justify-self: start; } }
+/* leagues */
+.lgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.lcard { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; } .lcard .ln { font-weight: 700; font-size: 16px; display: block; margin-bottom: 4px; }
+.cols2 { columns: 2 200px; }
+/* compare side by side */
+table.sbs tr.sec td { background: var(--navy); color: #fff; font-weight: 700; } table.sbs tr.sub td { font-weight: 700; color: var(--navy); background: var(--bg); }
+table.sbs th { white-space: normal; }
+tr.hl td { background: #fff4e6; }
+.filters input[id^=c] { flex: 1; min-width: 180px; }
+.stack1 > div + div { margin-top: 12px; } .tall { max-height: 430px; overflow: auto; }

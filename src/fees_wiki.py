@@ -166,8 +166,8 @@ def main():
     keys = pd.concat([D[['player_id', 'name']], D[['player_id', 'unique_name']].rename(columns={'unique_name': 'name'}),
                       D[['player_id', 'title']].rename(columns={'title': 'name'}), names.rename(columns={'identifier': 'player_id'})[['player_id', 'name']]]).dropna()
     keys['key'] = keys.name.map(norm); key_ids = keys.groupby('key').player_id.agg(lambda s: sorted(set(s))).to_dict()
-    PF = pd.read_parquet(C / 'performances.parquet', columns=['player', 'competition', 'season', 'team'])
-    ipl = PF[PF.competition == 'Indian Premier League'].assign(team=lambda d: d.team.replace(FRANCHISE), yr=lambda d: d.season.str[:4].astype(int))
+    PF = pd.read_parquet(C / 'performances.parquet', columns=['player', 'competition', 'date', 'team'])
+    ipl = PF[PF.competition == 'Indian Premier League'].assign(team=lambda d: d.team.replace(FRANCHISE), yr=lambda d: d.date.str[:4].astype(int))   # IPL is played inside one year; Cricsheet labels some seasons '2009-10'
     played = set(zip(ipl.player, ipl.team, ipl.yr)); squads = ipl.groupby(['team', 'yr']).player.agg(set).to_dict()
     cs_name = D.set_index('player_id').name.to_dict()
     for k in F.index[F.player_id.isna()]:

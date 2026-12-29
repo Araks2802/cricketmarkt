@@ -7,6 +7,12 @@ Peer comparison: two groups, all men's T20 competitions together.
 A percentile of 85 means he is better than 85% of the group on that measure (for economy, dot balls faced and balls per wicket,
 lower is better and the percentile is turned round so that higher is always better). Phase measures need 60+ balls in that phase.
 
+Against par: each ball is compared with the average ball in the same competition, season and phase (all batters or bowlers there).
+  * runs above par per 100 balls (batting): his runs minus what the average batter scored off the same number of balls in those spots;
+  * dismissals vs par (batting): how much less often than par he gets out, in %;
+  * runs saved per 4 overs and wickets above par per 4 overs (bowling), the same way.
+This puts a run in a high-scoring league and a run in a low-scoring one on the same footing, which plain averages do not.
+
 Bowling type comes from Wikidata/Wikipedia (about 79% of balls have a known bowler style); batting hand likewise (about 81%).
 """
 import re
@@ -37,6 +43,7 @@ FMT = {'sr': '{:.1f}', 'avg': '{:.1f}', 'bnd': '{:.1f}%', 'dot': '{:.1f}%', 'pp_
 BOWL_TYPES = ['Right-arm pace', 'Left-arm pace', 'Off-spin', 'Leg-spin', 'Left-arm orthodox', 'Left-arm wrist spin', 'Unknown']
 HANDS = ['Right-handed', 'Left-handed', 'Unknown']
 PHASES = ['Powerplay', 'Middle', 'Death']
+ROLE_MIN = 'minimum balls in the 24-month view; half that for 12 months, three times for a career'
 ROLES_BAT = [('Openers', (1, 2), 300), ('Top and middle order', (3, 4, 5), 300), ('Finishers', (6, 7, 8), 200)]
 
 
@@ -92,6 +99,9 @@ def _peers(B, minb):
     bat['avg'] = bat.runs / bat.outs.where(bat.outs > 0)
     bat['bnd'] = 100 * bat.bnds / bat.balls
     bat['dot'] = 100 * bat.dots / bat.balls
+    bat['par_runs'] = g.par_r.sum(); par_outs = B.groupby('batter').par_o.sum()
+    bat['rap'] = 100 * (bat.runs - bat.par_runs) / bat.balls
+    bat['opar'] = 100 * (par_outs.reindex(bat.index) - bat.outs) / par_outs.reindex(bat.index)
     ph = faced.groupby(['batter', 'phase']).agg(n=('runs_bat', 'size'), runs=('runs_bat', 'sum'))
     for p, k in (('Powerplay', 'pp'), ('Death', 'death')):
         x = ph.xs(p, level='phase')
@@ -104,6 +114,8 @@ def _peers(B, minb):
     bowl['econ'] = 6 * bowl.runs / bowl.balls.where(bowl.balls > 0)
     bowl['bpw'] = bowl.balls / bowl.wkts.where(bowl.wkts > 0)
     bowl['dot'] = 100 * bowl.dots / bowl.balls.where(bowl.balls > 0)
+    bowl['rsv'] = 24 * (g.par_c.sum() - bowl.runs) / bowl.balls.where(bowl.balls > 0)
+    bowl['wap'] = 24 * (bowl.wkts - g.par_w.sum()) / bowl.balls.where(bowl.balls > 0)
     ph = B.groupby(['bowler', 'phase']).agg(n=('legal', 'sum'), runs=('conc', 'sum'))
     for p, k in (('Powerplay', 'pp'), ('Death', 'death')):
         x = ph.xs(p, level='phase')
@@ -125,7 +137,18 @@ def compute(M, PF, D, teamfix):
     B['bdot'] = ((B.legal == 1) & (B.conc == 0)).astype(int)
     B['is0'] = (B.runs_bat == 0).astype(int); B['isb'] = B.runs_bat.isin([4, 6]).astype(int)
     B['is4'] = (B.runs_bat == 4).astype(int); B['is6'] = (B.runs_bat == 6).astype(int)
-    recent_from = (pd.Timestamp(M.date.max()) - pd.DateOffset(months=24)).strftime('%Y-%m-%d')
+    B = B.merge(M[['match_id', 'season']], on='match_id')
+    B['outb'] = (B.out_player.notna() & ~B.out_kind.isin(NOT_OUT_KINDS)).astype(int)
+    grp = B.groupby(['competition', 'season', 'phase'])
+    fb = (B.wides == 0).astype(int)
+    par_r = (B.runs_bat * fb).groupby([B.competition, B.season, B.phase]).transform('sum') / fb.groupby([B.competition, B.season, B.phase]).transform('sum')
+    par_o = B.outb.groupby([B.competition, B.season, B.phase]).transform('sum') / fb.groupby([B.competition, B.season, B.phase]).transform('sum')
+    B['par_r'] = par_r * fb; B['par_o'] = par_o * fb                                       # par for each ball he faced
+    par_c = grp.conc.transform('sum') / grp.legal.transform('sum'); par_w = grp.bwk.transform('sum') / grp.legal.transform('sum')
+    B['par_c'] = par_c * B.legal; B['par_w'] = par_w * B.legal                            # par for each legal ball bowled
+    last = pd.Timestamp(M.date.max())
+    recent_from = (last - pd.DateOffset(months=24)).strftime('%Y-%m-%d')
+    year_from = (last - pd.DateOffset(months=12)).strftime('%Y-%m-%d')
     R = B[B.date >= recent_from]
 
     # ---- scoring breakdown (career): balls faced that were dots, 1s, 2s, 3s, 4s, 6s
@@ -164,27 +187,32 @@ def compute(M, PF, D, teamfix):
                                                                 dots=('bdot', 'sum'), fours=('is4', 'sum'), sixes=('is6', 'sum')).reset_index()
     mw = mw[(mw.balls > 0) | (mw.runs > 0)]
 
-    # ---- roles, last 24 months: batting by position, bowling by phase
+    # ---- roles: batting by position, bowling by phase, for three periods
     roles = {}
-    for lab, pos, minb in ROLES_BAT:
-        x = R[R.bat_pos.isin(pos)]
-        f = x[x.wides == 0]; g = f.groupby('batter')
-        t = pd.DataFrame({'balls': g.size(), 'runs': g.runs_bat.sum(), 'bnds': g.isb.sum(), 'inns': g.match_id.nunique()})
-        o = x[x.out_player.notna() & ~x.out_kind.isin(NOT_OUT_KINDS) & (x.out_player == x.batter)].groupby('batter').size()
-        t['outs'] = o.reindex(t.index).fillna(0)
-        t['sr'] = 100 * t.runs / t.balls; t['avg'] = t.runs / t.outs.where(t.outs > 0)
-        roles[lab] = t[t.balls >= minb].sort_values('runs', ascending=False)
-    for p in PHASES:
-        x = R[R.phase == p]; g = x.groupby('bowler')
-        t = pd.DataFrame({'balls': g.legal.sum(), 'runs': g.conc.sum(), 'wkts': g.bwk.sum(), 'dots': g.bdot.sum(), 'inns': g.match_id.nunique()})
-        t['econ'] = 6 * t.runs / t.balls.where(t.balls > 0); t['bpw'] = t.balls / t.wkts.where(t.wkts > 0)
-        t['dot'] = 100 * t.dots / t.balls.where(t.balls > 0)
-        roles[f'{p} bowlers'] = t[t.balls >= (240 if p != 'Death' else 180)].sort_values(['wkts', 'econ'], ascending=[False, True])
+    for per, x0, k in (('12m', B[B.date >= year_from], 0.5), ('24m', R, 1), ('career', B, 3)):
+        out = {}
+        for lab, pos, minb in ROLES_BAT:
+            x = x0[x0.bat_pos.isin(pos)]
+            f = x[x.wides == 0]; g = f.groupby('batter')
+            t = pd.DataFrame({'balls': g.size(), 'runs': g.runs_bat.sum(), 'bnds': g.isb.sum(), 'inns': g.match_id.nunique(), 'par': g.par_r.sum()})
+            o = x[(x.outb == 1) & (x.out_player == x.batter)].groupby('batter').size()
+            t['outs'] = o.reindex(t.index).fillna(0)
+            t['sr'] = 100 * t.runs / t.balls; t['avg'] = t.runs / t.outs.where(t.outs > 0); t['rap'] = 100 * (t.runs - t.par) / t.balls
+            t['bnd'] = 100 * t.bnds / t.balls
+            out[lab] = t[t.balls >= minb * k].sort_values('runs', ascending=False)
+        for p in PHASES:
+            x = x0[x0.phase == p]; g = x.groupby('bowler')
+            t = pd.DataFrame({'balls': g.legal.sum(), 'runs': g.conc.sum(), 'wkts': g.bwk.sum(), 'dots': g.bdot.sum(), 'inns': g.match_id.nunique(),
+                              'pc': g.par_c.sum()})
+            t['econ'] = 6 * t.runs / t.balls.where(t.balls > 0); t['bpw'] = t.balls / t.wkts.where(t.wkts > 0)
+            t['dot'] = 100 * t.dots / t.balls.where(t.balls > 0); t['rsv'] = 24 * (t.pc - t.runs) / t.balls.where(t.balls > 0)
+            out[f'{p} bowlers'] = t[t.balls >= (240 if p != 'Death' else 180) * k].sort_values(['wkts', 'econ'], ascending=[False, True])
+        roles[per] = out
 
     return dict(scoring=scoring, outs=outs, wk=wk, bat=bat, bat_pct=bat_pct, bowl=bowl, bowl_pct=bowl_pct,
                 cbat=cbat, cbat_pct=cbat_pct, cbowl=cbowl, cbowl_pct=cbowl_pct, form_bat=fb, form_bowl=fw,
                 mbat=mb.set_index('batter').sort_index(), mbowl=mw.set_index('bowler').sort_index(), roles=roles, btype=btype,
-                recent_from=recent_from, n_bat=len(bat), n_bowl=len(bowl), n_cbat=len(cbat), n_cbowl=len(cbowl))
+                recent_from=recent_from, year_from=year_from, n_bat=len(bat), n_bowl=len(bowl), n_cbat=len(cbat), n_cbowl=len(cbowl))
 
 
 def strengths(A, pid):
