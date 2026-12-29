@@ -9,6 +9,7 @@ Every page credits its sources in the footer (Cricsheet ODC-BY, Wikipedia CC BY-
 import html, json, re, shutil, sys, unicodedata
 from datetime import date, datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 import numpy as np
 import pandas as pd
 sys.path.insert(0, str(Path(__file__).parent)); sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
@@ -53,15 +54,17 @@ FOOT = ('Match data: <a href="https://cricsheet.org">Cricsheet</a> (<a href="htt
         'Men\'s T20 only. Matches involving Afghanistan are withheld by Cricsheet and are missing here. <a href="/about/">About the data</a>.')
 
 
-def page(path, title, body, desc=''):
+def page(path, title, body, desc='', scripts=()):
     """Write one page: path like 'players/virat-kohli-ba607b88' (folder with index.html) or '' for the home page."""
     upd = STAMP
+    extra = ''.join(f'<script src="/{s}" defer></script>' for s in scripts)
     doc = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{E(title)} · CricketMarkt</title><meta name="description" content="{E(desc or title)}"><link rel="stylesheet" href="/style.css"></head><body>
+<title>{E(title)} · CricketMarkt</title><meta name="description" content="{E(desc or title)}"><link rel="stylesheet" href="/style.css">
+<script>document.documentElement.className='js'</script></head><body>
 <header class="top"><div class="in"><a class="logo" href="/">Cricket<b>Markt</b></a>
-<nav><a href="/players/">Players</a><a href="/leagues/">Leagues</a><a href="/rankings/">Rankings</a><a href="/fees/">IPL fees</a><a href="/news/">News</a><a href="/about/">About</a></nav>
+<nav><a href="/players/">Players</a><a href="/leagues/">Leagues</a><a href="/rankings/">Rankings</a><a href="/roles/">Roles</a><a href="/compare/">Compare</a><a href="/fees/">IPL fees</a><a href="/news/">News</a><a href="/about/">About</a></nav>
 <div class="search"><input type="search" placeholder="Search players, teams, leagues" aria-label="Search"></div></div></header>
-<main>{body}</main><footer>{FOOT} Data updated {upd}.</footer><script src="/search.js" defer></script></body></html>'''
+<main>{body}</main><footer>{FOOT} Data updated {upd}.</footer><script src="/search.js" defer></script>{extra}</body></html>'''
     d = OUT / path; d.mkdir(parents=True, exist_ok=True); (d / 'index.html').write_text(doc)
 
 
@@ -74,6 +77,10 @@ def table(cols, rows, cls=''):
 
 # ------------------------------------------------------------------ load and prepare
 M, PF, D, F = AG.load()
+# T20 internationals have no seasons of their own: Cricsheet labels them '2025-26' or '2025' by where they were played, which splits
+# one year into two rows. On the site they go by calendar year.
+INTL = lambda comp: str(comp).startswith('T20 International')
+for _x in (M, PF): _x.loc[_x.competition.map(INTL), 'season'] = _x.date.str[:4]
 STAMP = datetime.now(timezone.utc).strftime('%d %b %Y')
 TEAMFIX = lambda comp, t: FRANCHISE.get(t, t) if comp == 'Indian Premier League' else t        # one name per IPL franchise
 PF['team_c'] = [TEAMFIX(c, t) for c, t in zip(PF.competition, PF.team)]
@@ -114,7 +121,9 @@ BAT_S = AG.batting_table(PF, ['player', 'competition', 'season']); BOWL_S = AG.b
 APPS = PF.groupby('player').match_id.nunique()
 PH, RECENT_FROM = AG.phases(M)
 FEES = F[F.player_id.notna()].copy()
-A = AN.compute(M, PF)
+KEEP_DAYS_NEWS = 90
+A = AN.compute(M, PF, D, TEAMFIX)
+CMP_IDS = set(A['bat_pct'].index) | set(A['bowl_pct'].index) | set(A['cbat_pct'].index) | set(A['cbowl_pct'].index)
 # news: headlines from public RSS feeds (src/news.py), newest first, with the players each one names
 _nf = ROOT / 'data' / 'cache' / 'news.json'; _nt = ROOT / 'data' / 'clean' / 'news_players.csv'
 NEWS = json.loads(_nf.read_text()) if _nf.exists() else []
@@ -368,17 +377,62 @@ def news_when(s):
 def news_block(pid):
     items = NEWS_BY_PLAYER.get(pid, [])[:6]
     if not items: return ''
-    rows = ''.join(f'<div><a href="{E(it["link"])}" rel="nofollow noopener">{E(it["title"])}</a><div class="meta">{E(it["source"])} · {news_when(it["date"])}</div></div>' for it in items)
+    rows = ''.join(f'<div><a href="{E(it["link"])}" target="_blank" rel="nofollow noopener">{E(it["title"])}</a><div class="meta">{E(it["source"])} · {news_when(it["date"])}</div></div>' for it in items)
     return (f'<div class="card"><h2>In the news</h2><div class="news">{rows}</div><p class="note">Headlines from the publishers\' public news feeds that name him; '
-            f'each links to the original article. Matched by name, so the odd one may be about someone else. <a href="/news/">All cricket news →</a></p></div>')
+            f'each links to the original article. Matched by name, so the odd one may be about someone else. <a href="/news/?q={E(quote(NAME[pid]))}">All news about him →</a></p></div>')
+
+
+def matchup_data(pid):
+    """Compact rows for the Matchups tab, filtered and grouped in the browser by player.js."""
+    out, comps, opps = {}, [], []
+    ci = lambda c: comps.index(c) if c in comps else (comps.append(c) or len(comps) - 1)
+    oi = lambda o: opps.index(o) if o in opps else (opps.append(o) or len(opps) - 1)
+    ph = {p: k for k, p in enumerate(AN.PHASES)}
+    for key, df, kind, cols in (('bat', A['mbat'], AN.BOWL_TYPES, ['balls', 'runs', 'dots', 'fours', 'sixes', 'outs']),
+                                ('bowl', A['mbowl'], AN.HANDS, ['balls', 'runs', 'wkts', 'dots', 'fours', 'sixes'])):
+        if pid not in df.index: continue
+        x = df.loc[[pid]]
+        if x.balls.sum() < 30: continue
+        other = 'btype' if key == 'bat' else 'bhand'; opp = 'opp_bat' if key == 'bat' else 'opp_bowl'
+        out[key] = [[ci(r.competition), int(r.year), ph[r.phase], oi(getattr(r, opp)), kind.index(getattr(r, other)), *[int(getattr(r, c)) for c in cols]]
+                    for r in x.itertuples()]
+    if not out: return None
+    out.update(c=comps, o=opps, t=AN.BOWL_TYPES, h=AN.HANDS, p=AN.PHASES, y=int(M.date.max()[:4]))
+    return out
+
+
+def matchup_block(pid):
+    d = matchup_data(pid)
+    if not d: return '', False
+    js = json.dumps(d, separators=(',', ':'), ensure_ascii=False).replace('</', '<\\/')
+    return (f'<div class="card"><h2>Matchups</h2><p class="note">Pick a filter, then choose how to split the numbers. Every ball he has faced or bowled, from ball-by-ball data.</p>'
+            f'<div class="filters" id="muf"></div><div class="scroll"><table id="mut"></table></div>'
+            f'<p class="note">Bowling type and batting hand come from Wikidata and Wikipedia; "Unknown" is a bowler or batter whose style is not recorded there. '
+            f'Balls faced exclude wides; a bowler\'s balls exclude wides and no-balls, and his runs include them. Run outs at the non-striker\'s end are not in the batting outs. '
+            f'Powerplay = overs 1-6, middle = 7-15, death = 16-20 (The Hundred: first 25 balls, middle 50, last 25).</p>'
+            f'<script type="application/json" id="mud">{js}</script></div>'), True
+
+
+TABS = [('overview', 'Overview'), ('matchups', 'Matchups'), ('analysis', 'How he plays'), ('stats', 'Stats'), ('career', 'Career and fees')]
 
 
 def write_player(pid, p):
     head, path_html, fees = player_page(pid, p)
-    body = head + compare_block(pid) + news_block(pid) + '<div class="grid2"><div>' + path_html + '</div><div>' + (fees_block(fees) or '<div class="card"><h2>IPL fees</h2><p class="note">No IPL auction, retention or signing on record.</p></div>') + '</div></div>' \
-        + form_block(pid) + scoring_block(pid) + best_block(p) + comp_tables(pid) + phase_block(pid) + opponents_block(p) + season_table(pid) + recent_block(p)
+    mu, has_mu = matchup_block(pid)
     d = DET.loc[pid]
-    page(URL[pid].strip('/'), d.display, body, f'{d.display}: T20 career, every team, stats by league and season, IPL fees.')
+    in_cmp = pid in CMP_IDS
+    panels = {
+        'overview': compare_block(pid) + news_block(pid) + form_block(pid) + recent_block(p),
+        'matchups': mu,
+        'analysis': scoring_block(pid) + phase_block(pid) + best_block(p),
+        'stats': comp_tables(pid) + season_table(pid) + opponents_block(p),
+        'career': '<div class="grid2"><div>' + path_html + '</div><div>' + (fees_block(fees) or '<div class="card"><h2>IPL fees</h2><p class="note">No IPL auction, retention or signing on record.</p></div>') + '</div></div>',
+    }
+    tabs = [(k, lab) for k, lab in TABS if panels[k]]
+    bar = '<div class="tabs" role="tablist">' + ''.join(f'<a href="#{k}" data-t="{k}" role="tab">{E(lab)}</a>' for k, lab in tabs) \
+        + (f'<a class="cmp" href="/compare/?a={E(d.slug)}">Compare →</a>' if in_cmp else '') + '</div>'
+    body = head + bar + ''.join(f'<section class="tp" id="t-{k}" data-t="{k}">{panels[k]}</section>' for k, _ in tabs)
+    page(URL[pid].strip('/'), d.display, body, f'{d.display}: T20 career, every team, stats by league and season, matchups, IPL fees.', scripts=('player.js',))
 
 
 # ------------------------------------------------------------------ team pages
@@ -403,7 +457,7 @@ def write_team(comp, team, t):
     rows, moves = [], ''
     for k, s in enumerate(seasons):
         r = rec.loc[s]; rows.append([E(s), n0(r.p), n0(r.w), n0(r.l), n0(len(squads[s]))])
-    for k in range(len(seasons) - 1, 0, -1):
+    for k in (range(len(seasons) - 1, 0, -1) if not INTL(comp) else []):     # national sides: no 'arrivals', selection is not a transfer
         s, prev = seasons[k], seasons[k - 1]
         arr = sorted(squads[s] - squads[prev], key=lambda pid: -apps.get((s, pid), 0))
         dep = sorted(squads[prev] - squads[s], key=lambda pid: -apps.get((prev, pid), 0))
@@ -476,7 +530,7 @@ def write_rankings():
              (f'Most economical, last 24 months (300+ balls)', rw[rw.balls >= 300].sort_values('econ'), [('Player', lambda p, r: plink(p)), ('Econ', lambda p, r: n2(r.econ)), ('Wkts', lambda p, r: n0(r.wkts)), ('Overs', lambda p, r: E(r.overs))]),
              ('Most runs, last 24 months', rb.sort_values('runs', ascending=False), [('Player', lambda p, r: plink(p)), ('Runs', lambda p, r: n0(r.runs)), ('SR', lambda p, r: n1(r.sr))]),
              ('Most wickets, last 24 months', rw.sort_values('wkts', ascending=False), [('Player', lambda p, r: plink(p)), ('Wkts', lambda p, r: n0(r.wkts)), ('Econ', lambda p, r: n2(r.econ))])]
-    body = '<div class="card"><h1>Rankings</h1><p class="sub">Men\'s T20, all competitions together. Last 24 months = since ' + E(RECENT_FROM) + '.</p></div><div class="grid2">' \
+    body = '<div class="card"><h1>Rankings</h1><p class="sub">Men\'s T20, all competitions together. Last 24 months = since ' + E(RECENT_FROM) + '. For openers, finishers and bowlers by phase, see <a href="/roles/">Best by role</a>.</p></div><div class="grid2">' \
         + ''.join(f'<div class="card"><h2>{E(t)}</h2>{tab(df, cols)}</div>' for t, df, cols in parts) + '</div>'
     page('rankings', 'Rankings', body, 'T20 leaders: most runs and wickets, fastest scorers and most economical bowlers.')
 
@@ -531,7 +585,7 @@ def write_home():
             + ''.join(f'<div>{llink(c)} <span class="note">{n:,} matches</span></div>' for c, n in COMP_N.head(14).items())
             + '<div><a href="/leagues/">All competitions →</a></div></div></div><div class="card"><h2>Most T20 runs</h2>'
             + table([('Player', False), ('Matches', True), ('Runs', True), ('SR', True)], [[plink(p), n0(r.m), n0(r.runs), n1(r.sr)] for p, r in top.iterrows()])
-            + '<p><a href="/rankings/">All rankings →</a></p></div></div>'
+            + '<p><a href="/rankings/">All rankings →</a> · <a href="/roles/">Best by role →</a></p></div></div>'
             + (f'<div class="card"><h2>Latest news</h2><div class="news">{news_rows(NEWS[:8], summary=False)}</div><p><a href="/news/">All cricket news →</a></p></div>' if NEWS else ''))
     page('', 'Every T20 cricketer, every team, every fee', body, 'CricketMarkt: T20 cricketers, their teams, stats and IPL fees.')
 
@@ -542,21 +596,25 @@ def news_rows(items, summary=True):
         who = [plink(p) for p in NEWS_TAGS.get(it['link'], []) if p in URL]
         s = it.get('summary') or ''
         s = s if len(s) <= 220 else s[:220].rsplit(' ', 1)[0] + '…'
-        out += (f'<div><a href="{E(it["link"])}" rel="nofollow noopener">{E(it["title"])}</a>'
+        out += (f'<div><a href="{E(it["link"])}" target="_blank" rel="nofollow noopener">{E(it["title"])}</a>'
                 f'<div class="meta">{E(it["source"])} · {news_when(it["date"])}{" · " + ", ".join(who) if who else ""}</div>'
                 + (f'<p>{E(s)}</p>' if summary and s and s != it['title'] else '') + '</div>')
     return out
 
 
 def write_news():
-    items = NEWS[:150]
+    items = NEWS[:50]
     srcs = sorted({it['source'] for it in NEWS})
-    body = (f'<div class="card"><h1>Cricket news</h1><p class="sub">The latest {len(items)} cricket headlines from {", ".join(map(E, srcs))}. '
+    body = (f'<div class="card"><h1>Cricket news</h1><p class="sub">The last {KEEP_DAYS_NEWS} days of cricket headlines ({len(NEWS)}) from {", ".join(map(E, srcs))}. '
             'Each headline links to the original article; players it names link to their CricketMarkt pages.</p></div>'
-            f'<div class="card"><div class="news">{news_rows(items) or "<p class=note>No headlines at the moment.</p>"}</div>'
+            '<div class="card"><div class="filters"><input id="nq" type="search" placeholder="Search headlines or a player">'
+            '<select id="nc"><option value="">All competitions and formats</option></select><select id="nn"><option value="">All countries</option></select>'
+            '<select id="ns"><option value="">All sources</option></select></div><p class="note" id="nk"></p>'
+            f'<div class="news" id="nl">{news_rows(items) or "<p class=note>No headlines at the moment.</p>"}</div><p><button id="nm" hidden>Show more</button></p>'
             '<p class="note">Taken from each publisher\'s public RSS feed: headline, a short summary and the link, never the article itself. '
-            'Players are matched by name, so the odd tag may be wrong. All cricket formats, not only T20.</p></div>')
-    page('news', 'Cricket news', body, 'The latest cricket headlines, linked to the T20 players they mention.')
+            'Players are matched by name, so the odd tag may be wrong. Competitions and countries are matched by the words in the headline and summary, '
+            'and a story naming a player also counts for his country. All cricket formats, not only T20.</p></div>')
+    page('news', 'Cricket news', body, 'The latest cricket headlines, linked to the T20 players they mention.', scripts=('news.js',))
 
 
 def write_players():
@@ -578,8 +636,8 @@ def write_players():
                      comps.get(pid, ''), rnd(fee.price_cr[pid], 2) if pid in fee.index else None, int(fee.year[pid]) if pid in fee.index else None])
     (OUT / 'players.json').write_text(json.dumps(rows, separators=(',', ':'), ensure_ascii=False))
     body = '''<div class="card"><h1>Players</h1><p class="sub">Every men's T20 player in the data. Filter, then click a column to sort.</p>
-<div class="filters"><input id="pq" type="search" placeholder="Name"><select id="pc"><option value="">All countries</option></select>
-<select id="pl"><option value="">All competitions</option></select>
+<div class="filters"><input id="pq" type="search" placeholder="Name"><div class="ms" id="pc" data-all="All countries" data-many="countries"></div>
+<div class="ms" id="pl" data-all="All competitions" data-many="competitions"></div>
 <select id="pa"><option value="">Any time</option><option value="365">Played in the last 12 months</option><option value="730">Last 2 years</option></select>
 <select id="pm"><option value="0">Any number of matches</option><option value="10">10+ matches</option><option value="50">50+ matches</option><option value="100">100+ matches</option></select></div>
 <p class="note" id="pn">Loading...</p><div class="scroll"><table id="pt"></table></div>
@@ -597,11 +655,129 @@ def write_search(team_keys):
     (OUT / 'search.json').write_text(json.dumps(idx, separators=(',', ':')))
 
 
+# ------------------------------------------------------------------ compare two players
+def write_compare():
+    """/compare.json: values and percentiles for every player in a peer group, and the page that draws the radars from it."""
+    groups = [('r', A['bat'], A['bat_pct'], A['bowl'], A['bowl_pct']), ('c', A['cbat'], A['cbat_pct'], A['cbowl'], A['cbowl_pct'])]
+    rnd = lambda v: None if pd.isna(v) else round(float(v), 2)
+    rows = []
+    for pid in sorted(CMP_IDS, key=lambda x: NAME.get(x, x)):
+        if pid not in URL: continue
+        r = [NAME[pid], DET.loc[pid].slug, DET.loc[pid].country if isinstance(DET.loc[pid].country, str) else '']
+        for _, bat, batp, bowl, bowlp in groups:
+            for df, pc, ms in ((bat, batp, AN.BAT_MEASURES), (bowl, bowlp, AN.BOWL_MEASURES)):
+                r.append([[rnd(df.at[pid, k]), rnd(pc.at[pid, k])] for k, *_ in ms] + [int(df.at[pid, 'balls'])] if pid in pc.index else None)
+        rows.append(r)
+    meta = dict(bat=[[lab, b] for _, lab, b, *_ in AN.BAT_MEASURES], bowl=[[lab, b] for _, lab, b, *_ in AN.BOWL_MEASURES],
+                n=dict(r=[A['n_bat'], A['n_bowl']], c=[A['n_cbat'], A['n_cbowl']]), recent_from=A['recent_from'], min=dict(r=AN.MIN_BALLS, c=AN.MIN_CAREER))
+    (OUT / 'compare.json').write_text(json.dumps(dict(meta=meta, players=rows), separators=(',', ':'), ensure_ascii=False))
+    body = (f'<div class="card"><h1>Compare two players</h1><p class="sub">Radar charts of percentiles against their peers: the further out, the better. '
+            f'{len(rows):,} players qualify.</p><div class="filters"><input id="ca" list="cl" placeholder="First player"><input id="cb" list="cl" placeholder="Second player">'
+            '<select id="cp"><option value="r">Last 24 months</option><option value="c">Career</option></select></div><datalist id="cl"></datalist></div>'
+            '<div id="cout"><p class="note">Loading...</p></div>'
+            f'<div class="card"><p class="note">Last 24 months: players with {AN.MIN_BALLS}+ balls faced or bowled since {E(A["recent_from"])}. Career: {AN.MIN_CAREER}+ balls. '
+            'Each axis is a percentile in that group (100 = best), all men\'s T20 competitions together; for economy, balls per wicket and dot balls faced, lower counts as better. '
+            f'Powerplay and death measures need {AN.MIN_PHASE}+ balls in that phase. A player missing from a chart has too few balls for it.</p></div>')
+    page('compare', 'Compare players', body, 'Compare two T20 players with radar charts of their batting and bowling.', scripts=('compare.js',))
+
+
+# ------------------------------------------------------------------ best by role (charts)
+def scatter(df, xk, yk, xlab, ylab, xfmt, yfmt, xlow_good, ylow_good, n_label=10, color='#1a5fb4'):
+    """SVG scatter of a qualified group, with the top n (already first in df) highlighted and named. Dashed lines = group medians."""
+    d = df[[xk, yk]].dropna()
+    if len(d) < 5: return ''
+    W, H, L, R_, T, Bm = 640, 400, 52, 16, 16, 44
+    x0, x1 = d[xk].quantile(.01), d[xk].quantile(.99); y0, y1 = d[yk].quantile(.01), d[yk].quantile(.99)
+    px = (x1 - x0) * .08 or 1; py = (y1 - y0) * .08 or 1; x0 -= px; x1 += px; y0 -= py; y1 += py
+    X = lambda v: L + (min(max(v, x0), x1) - x0) / (x1 - x0) * (W - L - R_)
+    Y = lambda v: H - Bm - (min(max(v, y0), y1) - y0) / (y1 - y0) * (H - T - Bm)
+    o = [f'<svg class="chart scatter" viewBox="0 0 {W} {H}" role="img" aria-label="{E(ylab)} against {E(xlab)}">']
+    for k in range(5):
+        xv = x0 + (x1 - x0) * k / 4; yv = y0 + (y1 - y0) * k / 4
+        o.append(f'<line x1="{X(xv):.1f}" y1="{T}" x2="{X(xv):.1f}" y2="{H - Bm}" stroke="#eef1f5"/><text x="{X(xv):.1f}" y="{H - Bm + 16}" text-anchor="middle">{xfmt.format(xv)}</text>')
+        o.append(f'<line x1="{L}" y1="{Y(yv):.1f}" x2="{W - R_}" y2="{Y(yv):.1f}" stroke="#eef1f5"/><text x="{L - 6}" y="{Y(yv) + 4:.1f}" text-anchor="end">{yfmt.format(yv)}</text>')
+    mx, my = d[xk].median(), d[yk].median()
+    o.append(f'<line x1="{X(mx):.1f}" y1="{T}" x2="{X(mx):.1f}" y2="{H - Bm}" stroke="#b8c2cf" stroke-dasharray="4 4"/>'
+             f'<line x1="{L}" y1="{Y(my):.1f}" x2="{W - R_}" y2="{Y(my):.1f}" stroke="#b8c2cf" stroke-dasharray="4 4"/>')
+    o.append(f'<text x="{(L + W - R_) / 2}" y="{H - 6}" text-anchor="middle" class="v">{E(xlab)}{" (lower is better)" if xlow_good else ""}</text>'
+             f'<text x="12" y="{(T + H - Bm) / 2}" text-anchor="middle" class="v" transform="rotate(-90 12 {(T + H - Bm) / 2})">{E(ylab)}{" (lower is better)" if ylow_good else ""}</text>')
+    top = list(d.index[:n_label])
+    for pid, r in d.iloc[::-1].iterrows():
+        hi = pid in top
+        o.append(f'<a href="{URL.get(pid, "#")}"><circle cx="{X(r[xk]):.1f}" cy="{Y(r[yk]):.1f}" r="{5 if hi else 3.2}" fill="{color if hi else "#b8c2cf"}" '
+                 f'fill-opacity="{1 if hi else .7}"><title>{E(NAME.get(pid, pid))}: {E(xlab)} {xfmt.format(r[xk])}, {E(ylab)} {yfmt.format(r[yk])}</title></circle></a>')
+    for pid in top:
+        r = d.loc[pid]; nm = NAME.get(pid, pid).split()[-1]
+        o.append(f'<text x="{X(r[xk]) + 7:.1f}" y="{Y(r[yk]) + 4:.1f}" class="v lab">{E(nm)}</text>')
+    return ''.join(o) + '</svg>'
+
+
+def write_roles():
+    parts, nav = [], []
+    for lab, pos, minb in AN.ROLES_BAT:
+        t = A['roles'][lab]; sid = slug(lab); nav.append(f'<a href="#{sid}">{E(lab)}</a>')
+        rows = [[str(k + 1), plink(p), n0(r.inns), n0(r.runs), n0(r.balls), n1(r.sr), n1(r.avg), n1(100 * r.bnds / r.balls)] for k, (p, r) in enumerate(t.head(15).iterrows())]
+        parts.append(f'<div class="card" id="{sid}"><h2>{E(lab)}: batting at {", ".join(map(str, pos))}</h2><div class="grid2"><div>'
+                     + scatter(t, 'avg', 'sr', 'Average', 'Strike rate', '{:.0f}', '{:.0f}', False, False)
+                     + f'<p class="note">{len(t)} batters with {minb}+ balls at these positions. The 10 with most runs are named; top right is best.</p></div><div>'
+                     + table([('#', True), ('Player', False), ('Inns', True), ('Runs', True), ('Balls', True), ('SR', True), ('Avg', True), ('Bnd %', True)], rows) + '</div></div></div>')
+    for ph in AN.PHASES:
+        lab = f'{ph} bowlers'; t = A['roles'][lab]; sid = slug(lab); nav.append(f'<a href="#{sid}">{E(lab)}</a>')
+        rows = [[str(k + 1), plink(p), n0(r.inns), f'{int(r.balls // 6)}', n0(r.wkts), n2(r.econ), n1(r.bpw), n1(r['dot'])] for k, (p, r) in enumerate(t.head(15).iterrows())]
+        parts.append(f'<div class="card" id="{sid}"><h2>{E(lab)}</h2><div class="grid2"><div>'
+                     + scatter(t, 'econ', 'bpw', 'Economy', 'Balls per wicket', '{:.1f}', '{:.0f}', True, True, color='#1db954')
+                     + f'<p class="note">{len(t)} bowlers with {240 if ph != "Death" else 180}+ balls in this phase. The 10 with most wickets are named; bottom left is best.</p></div><div>'
+                     + table([('#', True), ('Player', False), ('Inns', True), ('Overs', True), ('Wkts', True), ('Econ', True), ('Balls/wkt', True), ('Dot %', True)], rows) + '</div></div></div>')
+    body = (f'<div class="card"><h1>Best by role, last 24 months</h1><p class="sub">Batters by where they bat, bowlers by when they bowl, since {E(A["recent_from"])}. '
+            'All men\'s T20 competitions together. Hover a dot for the player; click it to open his page.</p><div class="tabs static">' + ''.join(nav) + '</div></div>' + ''.join(parts)
+            + '<div class="card"><p class="note">Position is where he came in (1 and 2 = openers). Phases: powerplay overs 1-6, middle 7-15, death 16-20 '
+              '(The Hundred: first 25 balls, middle 50, last 25). Tables are ranked by runs or wickets; the charts show how quickly they come.</p></div>')
+    page('roles', 'Best by role', body, 'The best T20 openers, middle-order batters, finishers, powerplay, middle-overs and death bowlers of the last two years.')
+
+
+# ------------------------------------------------------------------ news data for the filters
+NEWS_COMPS = [('IPL', r'\bIPL\b|Indian Premier League'), ('T20 World Cup', r'T20 World Cup|World T20'), ('Big Bash', r'\bBBL\b|Big Bash'),
+              ('PSL', r'\bPSL\b|Pakistan Super League'), ('SA20', r'\bSA20\b'), ('The Hundred', r'The Hundred'), ('CPL', r'\bCPL\b|Caribbean Premier League'),
+              ('ILT20', r'\bILT20\b|International League T20'), ('MLC', r'\bMLC\b|Major League Cricket'), ('BPL', r'\bBPL\b|Bangladesh Premier League'),
+              ('T20 Blast', r'T20 Blast|Vitality Blast'), ('Syed Mushtaq Ali', r'Mushtaq Ali|\bSMAT\b'), ('T20Is', r'\bT20Is?\b'),
+              ('Tests', r'\bTests?\b|Ashes|Boxing Day|\bWTC\b'), ('ODIs', r'\bODIs?\b|One-Day|one-day|Champions Trophy'),
+              ('Indian domestic', r'Ranji|Vijay Hazare|Duleep|Irani'), ("Women's cricket", r"\b[Ww]omen'?s?\b|\bWPL\b|\bWBBL\b")]
+NEWS_COUNTRIES = ['India', 'Australia', 'England', 'South Africa', 'New Zealand', 'Pakistan', 'Sri Lanka', 'West Indies', 'Bangladesh', 'Afghanistan',
+                  'Ireland', 'Zimbabwe', 'Scotland', 'Netherlands', 'Nepal', 'USA', 'United Arab Emirates', 'Oman', 'Namibia', 'Canada']
+_NC = {c: re.compile(r'\b' + re.escape(c) + r'\b' + (r'|\bUAE\b' if c == 'United Arab Emirates' else r'|United States' if c == 'USA' else '')) for c in NEWS_COUNTRIES}
+
+
+# a franchise's name also places a story in its league ('Sixers' -> Big Bash). County names are left out: they play every format.
+_LEAGUE_OF = {'Indian Premier League': 'IPL', 'Big Bash League': 'Big Bash', 'Pakistan Super League': 'PSL', 'SA20': 'SA20', 'Caribbean Premier League': 'CPL',
+              'International League T20': 'ILT20', 'Major League Cricket': 'MLC', 'Bangladesh Premier League': 'BPL', 'The Hundred': 'The Hundred'}
+_recent_teams = M[M.date >= str(int(M.date.max()[:4]) - 3)]
+_TEAM_RX = {lab: re.compile(r'\b(' + '|'.join(sorted({re.escape(TEAMFIX(c, t)) for c in [comp] for t in pd.concat([g.team1, g.team2]).unique()}, key=len, reverse=True)) + r')\b')
+            for comp, lab in _LEAGUE_OF.items() for g in [_recent_teams[_recent_teams.competition == comp]] if len(g)}
+_TEAM_RX['Big Bash'] = re.compile(_TEAM_RX.get('Big Bash', re.compile('x^')).pattern + r'|\b(Sixers|Thunder|Renegades|Scorchers|Strikers|Hurricanes)\b')
+
+
+def news_topics(it):
+    text = it['title'] + ' ' + (it.get('summary') or '')
+    comps = [lab for lab, rx in NEWS_COMPS if re.search(rx, text) or (lab in _TEAM_RX and _TEAM_RX[lab].search(text))]
+    who = [p for p in NEWS_TAGS.get(it['link'], []) if p in URL]
+    countries = {c for c, rx in _NC.items() if rx.search(text)}
+    countries |= {DET.loc[p].country for p in who if DET.loc[p].country in _NC}      # a story about Kohli is India news too
+    return comps, sorted(countries), who
+
+
+def write_news_json():
+    rows = []
+    for it in NEWS:
+        comps, countries, who = news_topics(it)
+        rows.append([it['title'], it['link'], it['source'], news_when(it['date']), it.get('summary') or '', comps, countries, [[NAME[p], URL[p]] for p in who]])
+    (OUT / 'news.json').write_text(json.dumps(dict(comps=[c for c, _ in NEWS_COMPS], items=rows), separators=(',', ':'), ensure_ascii=False))
+
+
 # ------------------------------------------------------------------ main
 if __name__ == '__main__':
     if OUT.exists(): shutil.rmtree(OUT)
     OUT.mkdir()
-    for f in ('style.css', 'search.js', 'players.js'): shutil.copy(SITE / f, OUT / f)
+    for f in ('style.css', 'search.js', 'players.js', 'player.js', 'compare.js', 'news.js'): shutil.copy(SITE / f, OUT / f)
     players = D.player_id.tolist()
     if SAMPLE:                                                              # the best-known players first, for a quick look
         players = APPS.sort_values(ascending=False).index[:300].tolist()
@@ -615,7 +791,7 @@ if __name__ == '__main__':
         write_team(comp, team, tgroups[(comp, team)])
     print(f'  teams {len(team_keys)}', flush=True)
     for comp, lp in PF.groupby('competition'): write_league(comp, lp)
-    write_league_index(); write_players(); write_news(); write_rankings(); write_fees(); write_about(); write_home(); write_search(team_keys)
+    write_league_index(); write_players(); write_news(); write_news_json(); write_compare(); write_roles(); write_rankings(); write_fees(); write_about(); write_home(); write_search(team_keys)
     (OUT / '404.html').write_text((OUT / 'about' / 'index.html').read_text().replace('<h1>About the data</h1>', '<h1>Page not found</h1><p>Try the search box above.</p><h2>About the data</h2>', 1))
     n = sum(1 for _ in OUT.rglob('index.html'))
     print(f'built {n:,} pages into {OUT}')
