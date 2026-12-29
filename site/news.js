@@ -6,7 +6,8 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const SRC = { 'ESPNcricinfo': '#0a5bd8', 'BBC Sport': '#b80000', 'The Guardian': '#052962', 'Sky Sports': '#d0021b', 'ABC Australia': '#111', 'The Hindu': '#1d3f8a', 'Indian Express': '#0b5e5c' };
   let items = [], view = [], shown = 40, chip = '';
-  const day = iso => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  const p2 = n => String(n).padStart(2, '0');
+  const day = iso => { const d = new Date(iso); return `${d.toLocaleDateString(undefined, { weekday: 'long' })} ${p2(d.getDate())}-${p2(d.getMonth() + 1)}-${d.getFullYear()}`; };
   function dayLabel(iso) {
     const d = new Date(iso), t = new Date(); const k = x => x.toDateString();
     if (k(d) === k(t)) return 'Today'; t.setDate(t.getDate() - 1); if (k(d) === k(t)) return 'Yesterday';

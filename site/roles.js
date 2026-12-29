@@ -47,22 +47,24 @@
       const x = X(r[xi]) + 8, y = Y(r[yi]) + 4;
       if (placed.some(([a, b]) => Math.abs(a - x) < 60 && Math.abs(b - y) < 12) && !hit(r)) continue;
       placed.push([x, y]);
-      o += `<text x="${x}" y="${y}" class="v lab">${esc(r[0].split(' ').slice(-1)[0])}</text>`;
+      const right = x > W - 90;   // near the right edge: write the name to the left of the dot
+      o += `<text x="${right ? x - 16 : x}" y="${y}" text-anchor="${right ? 'end' : 'start'}" class="v lab">${esc(r[0].split(' ').slice(-1)[0])}</text>`;
     }
     return o + '</svg>';
   }
 
   function draw() {
-    const role = META.roles.find(r => r[0] === $('rr').value), kind = role[1], per = $('rp').value;
+    const role = META.roles.find(r => r[0] === $('rr').value), kind = role[1], per = $('rp').value, sc = $('rs').value, hv = $('rh').value;
     const rk = RANK[kind][+$('rk').value || 0];
-    const rows = DATA[per][role[0]].slice().sort((a, b) => { const x = a[rk[1]], y = b[rk[1]]; if (x === null) return 1; if (y === null) return -1; return rk[2] ? y - x : x - y; });
+    const rows = (DATA[per][sc][role[0]] || []).filter(r => !hv || r[10] === hv).sort((a, b) => { const x = a[rk[1]], y = b[rk[1]]; if (x === null) return 1; if (y === null) return -1; return rk[2] ? y - x : x - y; });
     const hl = norm($('rq').value).trim();
     const top = rows.slice(0, 10);
     const perLab = META.periods.find(p => p[0] === per)[1];
-    $('rt').textContent = `${role[0]}${kind === 'bat' ? ' (batting at ' + role[2] + ')' : ''}: ${perLab.toLowerCase()}, ranked by ${rk[0].toLowerCase()}`;
+    const scLab = META.scopes.find(s => s[0] === sc);
+    $('rt').textContent = `${role[0]}${hv ? ' · ' + hv.toLowerCase() : ''} · ${perLab.split(' (')[0].toLowerCase()} · ${scLab[1]}, ranked by ${rk[0].toLowerCase()}`;
     $('rc').innerHTML = scatter(rows, kind, top, hl);
-    const minb = Math.round(role[3] * META.scale[per]);
-    $('rn').textContent = `${rows.length} players with ${minb}+ balls ${kind === 'bat' ? 'faced at these positions' : 'bowled in this phase'}. The top 10 by ${rk[0].toLowerCase()} are coloured and named; `
+    const minb = Math.round(role[3] * META.periods.find(p => p[0] === per)[2] * scLab[2]);
+    $('rn').textContent = `${rows.length} players with ${minb}+ balls (${role[2]}). The top 10 by ${rk[0].toLowerCase()} are coloured and named; `
       + (kind === 'bat' ? 'top right is best.' : 'bottom left is best.') + ' Dashed lines = the group\'s middle values.';
     const head = kind === 'bat' ? ['#', 'Player', 'Country', 'Inns', 'Runs', 'Balls', 'SR', 'Avg', 'Bnd %', 'Runs vs par /100b']
                                 : ['#', 'Player', 'Country', 'Inns', 'Overs', 'Wkts', 'Econ', 'Balls/wkt', 'Dot %', 'Runs saved /4 ov'];
@@ -72,18 +74,24 @@
     $('rtab').innerHTML = `<thead><tr>${head.map((h, i) => `<th class="${i > 2 || i === 0 ? 'n' : ''}">${h}</th>`).join('')}</tr></thead><tbody>`
       + rows.slice(0, 25).map((r, k) => `<tr${hl && norm(r[0]).includes(hl) ? ' class="hl"' : ''}><td class="n">${k + 1}</td><td><a href="${r[1]}">${esc(r[0])}</a></td><td>${esc(r[2])}</td>`
         + [3, 4, 5, 6, 7, 8, 9].map(i => `<td class="n">${cell(r, i)}</td>`).join('') + '</tr>').join('') + '</tbody>';
-    const u = new URLSearchParams({ role: role[0], p: per, by: $('rk').value }); history.replaceState(null, '', '?' + u);
+    const u = new URLSearchParams({ role: role[0], p: per, s: sc, by: $('rk').value }); if (hv) u.set('h', hv); history.replaceState(null, '', '?' + u);
   }
 
   fetch('/roles.json').then(r => r.json()).then(d => {
     META = d.meta; DATA = d.data;
     $('rr').innerHTML = META.roles.map(r => `<option>${esc(r[0])}</option>`).join('');
     $('rp').innerHTML = META.periods.map(p => `<option value="${p[0]}">${esc(p[1])}</option>`).join('');
-    if (q.get('role')) $('rr').value = q.get('role'); $('rp').value = q.get('p') || '24m';
-    const fillRank = () => { const kind = META.roles.find(r => r[0] === $('rr').value)[1]; $('rk').innerHTML = RANK[kind].map((x, i) => `<option value="${i}">Rank by ${x[0].toLowerCase()}</option>`).join(''); };
-    fillRank(); if (q.get('by')) $('rk').value = q.get('by');
+    $('rs').innerHTML = META.scopes.map(s => `<option value="${s[0]}">${esc(s[1])}</option>`).join('');
+    if (q.get('role')) $('rr').value = q.get('role'); $('rp').value = q.get('p') || '24m'; $('rs').value = q.get('s') || 'all';
+    const fillRank = () => {
+      const kind = META.roles.find(r => r[0] === $('rr').value)[1];
+      $('rk').innerHTML = RANK[kind].map((x, i) => `<option value="${i}">Rank by ${x[0].toLowerCase()}</option>`).join('');
+      $('rh').innerHTML = (kind === 'bat' ? '<option value="">All batters</option>' + META.hands.map(h => `<option>${esc(h)}</option>`).join('')
+                                         : '<option value="">All bowling types</option>' + META.types.map(h => `<option>${esc(h)}</option>`).join(''));
+    };
+    fillRank(); if (q.get('by')) $('rk').value = q.get('by'); if (q.get('h')) $('rh').value = q.get('h');
     $('rr').onchange = () => { fillRank(); draw(); };
-    ['rp', 'rk'].forEach(id => $(id).onchange = draw); $('rq').oninput = draw;
+    ['rp', 'rk', 'rs', 'rh'].forEach(id => $(id).onchange = draw); $('rq').oninput = draw;
     draw();
   });
 })();
