@@ -77,7 +77,7 @@
     const u = new URLSearchParams({ role: role[0], p: per, s: sc, by: $('rk').value }); if (hv) u.set('h', hv); history.replaceState(null, '', '?' + u);
   }
 
-  fetch('/roles.json').then(r => r.json()).then(d => {
+  fetch((window.CMB || '') + '/roles.json').then(r => r.json()).then(d => {
     META = d.meta; DATA = d.data;
     $('rr').innerHTML = META.roles.map(r => `<option>${esc(r[0])}</option>`).join('');
     $('rp').innerHTML = META.periods.map(p => `<option value="${p[0]}">${esc(p[1])}</option>`).join('');

@@ -18,15 +18,17 @@ import json
 from pathlib import Path
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
-RAW, OUT = ROOT / 'data' / 'raw', ROOT / 'data' / 'clean'
+import sys
+sys.path.insert(0, str(Path(__file__).parent))
+from paths import ROOT, RAW, CLEAN as OUT
 NOT_BOWLER = {'run out', 'retired hurt', 'retired out', 'retired not out', 'obstructing the field', 'timed out', 'handled the ball'}
 
 
 # one name per league: sponsors rename them (each set adds up to Cricsheet's published count for that league)
 ALIAS = {'NatWest T20 Blast': 'T20 Blast', 'Vitality Blast': 'T20 Blast', 'Vitality Blast Men': 'T20 Blast',
          'Ram Slam T20 Challenge': 'CSA T20 Challenge', 'MiWAY T20 Challenge': 'CSA T20 Challenge',
-         'HRV Twenty20': 'Super Smash', 'HRV Cup': 'Super Smash', "The Hundred Men's Competition": 'The Hundred'}
+         'HRV Twenty20': 'Super Smash', 'HRV Cup': 'Super Smash', "The Hundred Men's Competition": 'The Hundred', "The Hundred Women's Competition": 'The Hundred',
+         "New Zealand Cricket Women's Twenty20": "Women's Super Smash", "Women's T20 Blaze": 'T20 Blaze', "Women's T20 Challenge Match": "Women's T20 Challenge"}
 
 
 def competition(i):
@@ -44,7 +46,9 @@ def season_of(i):
 
 
 def parse(path):
-    j = json.load(open(path)); i = j['info']; mid = int(path.stem)
+    j = json.load(open(path)); i = j['info']
+    # a few files are named like 'wi_201706' (matches from a team's own archive): a stable number above every Cricsheet id
+    mid = int(path.stem) if path.stem.isdigit() else 9_000_000_000 + int(__import__('hashlib').sha1(path.stem.encode()).hexdigest()[:8], 16)
     reg = i.get('registry', {}).get('people', {})
     o = i.get('outcome', {}); teams = i['teams']
     winner = o.get('winner') or o.get('eliminator')

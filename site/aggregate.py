@@ -7,7 +7,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]; C = ROOT / 'data' / 'clean'
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from paths import ROOT, CLEAN as C
 NOT_BOWLER = {'run out', 'retired hurt', 'retired out', 'retired not out', 'obstructing the field', 'timed out', 'handled the ball'}
 
 
@@ -15,7 +17,8 @@ def load():
     M = pd.read_parquet(C / 'matches.parquet')
     PF = pd.read_parquet(C / 'performances.parquet')
     D = pd.read_csv(C / 'player_details.csv', dtype=str)
-    F = pd.read_csv(C / 'ipl_fees.csv')
+    F = pd.read_csv(C / 'ipl_fees.csv') if (C / 'ipl_fees.csv').exists() else pd.DataFrame(columns=[       # women: no fees yet
+        'year', 'status', 'name', 'team', 'price_cr', 'price_usd', 'base_cr', 'base_usd', 'player_id', 'match', 'wiki_page', 'source', 'disputed'])
     return M, PF, D, F
 
 

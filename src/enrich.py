@@ -14,7 +14,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]; C = ROOT / 'data' / 'clean'; CACHE = ROOT / 'data' / 'cache'
+sys.path.insert(0, str(Path(__file__).parent))
+from paths import ROOT, CLEAN as C, CACHE
 UA = {'User-Agent': 'CricketMarkt/0.1 (personal non-commercial cricket stats site; contact via github.com/Araks2802)'}
 
 

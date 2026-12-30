@@ -8,7 +8,7 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let META, bySlug = {}, byLabel = {}, cache = {}, view = 'b_phase';
   const label = r => `${r[0]}${r[2] ? ' (' + r[2] + ')' : ''}`;
-  const shard = k => cache[k] || (cache[k] = fetch(`/cmp/${k}.json`).then(r => r.json()));
+  const shard = k => cache[k] || (cache[k] = fetch(`${window.CMB || ''}/cmp/${k}.json`).then(r => r.json()));
   const sgn = (v, d) => v === null || v === undefined ? '–' : (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d);
   const num = d => v => v === null || v === undefined || v === '' ? '–' : typeof v === 'number' ? (d ? v.toFixed(d) : v.toLocaleString()) : esc(v);
 
@@ -49,7 +49,7 @@
       ['Highest score', 7, 0, 0], ['4s', 8, 1, 0], ['6s', 9, 1, 0], ['par', 'Runs vs par per 100 balls', 0, 1, 1],
       ['sec', 'Bowling'], ['Innings', 10, 1, 0], ['Overs', 11, 0, 0], ['Wickets', 12, 1, 0], ['Economy', 13, -1, 2], ['Average', 14, -1, 1], ['Strike rate', 15, -1, 1],
       ['Best', 16, 0, 0], ['4+ wickets', 17, 1, 0], ['par', 'Runs saved per 4 overs vs par', 1, 1, 2]];
-    const head = `<tr><th></th>${ps.map((p, k) => `<th class="n"><a href="/players/${p[1]}/" style="color:${COL[k]}">${esc(p[0])}</a><div class="note" style="text-transform:none;font-weight:400">${esc(p[3] || p[2])}</div></th>`).join('')}</tr>`;
+    const head = `<tr><th></th>${ps.map((p, k) => `<th class="n"><a href="${window.CMB || ''}/players/${p[1]}/" style="color:${COL[k]}">${esc(p[0])}</a><div class="note" style="text-transform:none;font-weight:400">${esc(p[3] || p[2])}</div></th>`).join('')}</tr>`;
     const cut = R.findIndex((x, i) => i > 0 && x[0] === 'sec'), rows = part === 0 ? R.slice(1, cut) : R.slice(cut + 1);
     const body = rows.map(r => r[0] === 'sec' ? `<tr class="sub"><td colspan="3">${r[1]}</td></tr>`
       : r[0] === 'par' ? pairRow(r[1], pr[0][r[2]], pr[1][r[2]], r[3], v => sgn(v, r[4]))
@@ -110,7 +110,7 @@
     $('cv').onchange = e => { view = e.target.value; draw(); };
   }
 
-  fetch('/compare.json').then(r => r.json()).then(d => {
+  fetch((window.CMB || '') + '/compare.json').then(r => r.json()).then(d => {
     META = d.meta;
     d.players.forEach(r => { bySlug[r[1]] = r; byLabel[label(r)] = r; });
     $('cl').innerHTML = d.players.map(r => `<option value="${esc(label(r))}">`).join('');

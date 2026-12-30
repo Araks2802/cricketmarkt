@@ -4,7 +4,9 @@ import sys
 from pathlib import Path
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]; C = ROOT / 'data' / 'clean'
+import sys
+sys.path.insert(0, str(Path(__file__).parent))
+from paths import ROOT, CLEAN as C, WOMEN
 fails = []
 
 
@@ -22,7 +24,7 @@ PUBLISHED = {'Indian Premier League': 1243, 'Big Bash League': 670, 'Pakistan Su
              'T20 Blast': 1570, 'CSA T20 Challenge': 314, 'Super Smash': 270, 'The Hundred': 201, 'T20 International': 3697}
 cnt = M.competition.value_counts()
 print('=== match counts against Cricsheet\'s published counts ===')
-for comp, n in PUBLISHED.items():
+for comp, n in ({} if WOMEN else PUBLISHED).items():                       # women: counts are listed in data/checks_women.txt, checked by eye for now
     have = int(cnt.get(comp, 0))
     check(f'{comp}: {have} matches', have == n, f'published {n}')
 print('\nlargest competitions in the data:'); print(cnt.head(25).to_string())

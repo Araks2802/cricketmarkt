@@ -16,7 +16,9 @@ from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]; C = ROOT / 'data' / 'clean'; CACHE = ROOT / 'data' / 'cache'
+import sys
+sys.path.insert(0, str(Path(__file__).parent))
+from paths import ROOT, CLEAN as C, CACHE, WOMEN
 UA = {'User-Agent': 'CricketMarkt/0.1 (personal non-commercial news headlines; github.com/Araks2802/cricketmarkt)'}
 FEEDS = {'ESPNcricinfo': 'https://www.espncricinfo.com/rss/content/story/feeds/0.xml',
          'BBC Sport': 'https://feeds.bbci.co.uk/sport/cricket/rss.xml',
@@ -25,7 +27,11 @@ FEEDS = {'ESPNcricinfo': 'https://www.espncricinfo.com/rss/content/story/feeds/0
          'ABC Australia': 'https://www.abc.net.au/news/feed/45924/rss.xml',
          'The Hindu': 'https://www.thehindu.com/sport/cricket/feeder/default.rss',
          'Indian Express': 'https://indianexpress.com/section/sports/cricket/feed/'}
+if WOMEN: FEEDS = {**FEEDS, 'BBC Sport (women)': 'https://feeds.bbci.co.uk/sport/cricket/womens/rss.xml'}   # the only women's cricket feed that answers
 KEEP_DAYS = 90
+# a story about women's cricket: the women's site keeps these (and any naming a woman player in full); surname-only tags
+# are used only on the matching site's stories, so 'Perry' in a men's story is never tagged as Ellyse Perry
+WOMEN_RX = re.compile(r"\b[Ww]omen'?s?\b|\bWPL\b|\bWBBL\b|\bWCPL\b|\bWT20\b")
 
 
 def clean(s):
@@ -73,8 +79,9 @@ def tag_players(items):
     tags = set()
     for it in items:
         text = it['title'] + ' ' + it['summary']
+        mine = bool(WOMEN_RX.search(text)) == WOMEN                     # a story for this site
         for pid, full, sur in rules:
-            if (full and full.search(text)) or (sur and sur.search(text)): tags.add((it['link'], pid))
+            if (full and full.search(text)) or (sur and mine and sur.search(text)): tags.add((it['link'], pid))
     return sorted(tags)
 
 
@@ -94,6 +101,10 @@ def main():
     items = sorted((x for x in arch.values() if x['date'] >= cut), key=lambda x: x['date'], reverse=True)
     f.write_text(json.dumps(items, ensure_ascii=False))
     tags = tag_players(items)
+    if WOMEN:                                                     # the women's site shows women's stories only
+        tagged = {t[0] for t in tags}
+        items = [x for x in items if WOMEN_RX.search(x['title'] + ' ' + x['summary']) or x['link'] in tagged]
+        f.write_text(json.dumps(items, ensure_ascii=False))
     pd.DataFrame(tags, columns=['link', 'player_id']).to_csv(C / 'news_players.csv', index=False)
     print(f'{len(items)} headlines kept (last {KEEP_DAYS} days); {len(tags)} player tags on {len({t[0] for t in tags})} headlines')
 

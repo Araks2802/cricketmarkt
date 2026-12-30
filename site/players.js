@@ -28,7 +28,7 @@
   const off = () => ({ y: 17, 2: 25 })[$('ps').value];
   const P = (i, career) => r => off() === undefined ? (career === null ? null : r[career]) : r[off() + i];
   // columns: [key, label, numeric?, value getter (career, 12 months)]
-  const COLS = [
+  let COLS = [
     ['name', 'Player', 0, r => r[0]], ['country', 'Country', 0, r => r[2]], ['role', 'Role', 0, r => r[15]], ['age', 'Age', 1, r => r[14]],
     ['team', 'Latest team', 0, r => r[9]],
     ['m', 'Matches', 1, P(0, 3)], ['runs', 'Runs', 1, P(1, 4)], ['avg', 'Avg', 1, P(3, 16)],
@@ -79,8 +79,9 @@
     $('pp').disabled = page === 0; $('px').disabled = page >= pages - 1;
     $('pt').querySelectorAll('th[data-k]').forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : (col(k)[2] ? -1 : 1); sortKey = k; apply(); });
   }
-  fetch('/players.json').then(r => r.json()).then(d => {
+  fetch((window.CMB || '') + '/players.json').then(r => r.json()).then(d => {
     rows = d;
+    if (!rows.some(r => r[12])) COLS.splice(COLS.findIndex(c => c[0] === 'fee'), 1);   // women's site: no fees yet
     MS.pc = multi($('pc'), [...new Set(rows.map(r => r[2]).filter(Boolean))].sort());
     MS.pl = multi($('pl'), [...new Set(rows.flatMap(r => r[11].split('|')).filter(Boolean))].sort());
     ['pq', 'pm', 'pr', 'pg', 'ps'].forEach(id => $(id).addEventListener('input', apply));

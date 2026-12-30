@@ -11,3 +11,6 @@ private/
 
 # built site (made by python site/build.py)
 dist/
+data/raw_women/
+data/clean_women/
+data/checks_women.txt

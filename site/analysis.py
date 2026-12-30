@@ -21,7 +21,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]; C = ROOT / 'data' / 'clean'
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from paths import ROOT, CLEAN as C
 NOT_BOWLER = {'run out', 'retired hurt', 'retired out', 'retired not out', 'obstructing the field', 'timed out', 'handled the ball'}
 NOT_OUT_KINDS = {'retired hurt', 'retired not out'}
 MIN_BALLS, MIN_CAREER, MIN_PHASE = 300, 500, 60
@@ -130,8 +132,11 @@ FULL_MEMBERS = ['India', 'Australia', 'England', 'South Africa', 'New Zealand', 
                 'Afghanistan', 'Ireland', 'Zimbabwe']
 FRANCHISE_LEAGUES = ['Indian Premier League', 'Big Bash League', 'Pakistan Super League', 'Caribbean Premier League', 'SA20', 'International League T20',
                      'Major League Cricket', 'Bangladesh Premier League', 'Lanka Premier League', 'The Hundred', 'Nepal Premier League',
-                     'Global T20 Canada', 'Mzansi Super League']
-SCOPES = [('all', 'All competitions', 1.0), ('ipl', 'IPL only', 0.5), ('fr', 'Franchise leagues', 0.7), ('intl', 'T20Is between top-15 nations', 0.5)]
+                     'Global T20 Canada', 'Mzansi Super League',
+                     "Women's Premier League", "Women's Big Bash League", "Women's Caribbean Premier League", 'FairBreak Invitational Tournament']
+from paths import WOMEN
+MAIN_LEAGUE = "Women's Premier League" if WOMEN else 'Indian Premier League'
+SCOPES = [('all', 'All competitions', 1.0), ('ipl', 'WPL only' if WOMEN else 'IPL only', 0.5), ('fr', 'Franchise leagues', 0.7), ('intl', 'T20Is between top-15 nations', 0.5)]
 PERIODS = [('12m', 'Last 12 months', 0.5), ('24m', 'Last 24 months', 1.0), ('career', 'Career', 3.0)]
 PACE = ('Right-arm pace', 'Left-arm pace')
 MIN_YEAR = 150
@@ -141,10 +146,12 @@ def top_nations(M, n=15):
     """The 12 ICC full members plus the associates with most T20Is against them in the last five years."""
     t = M[M.competition == 'T20 International']
     t = t[t.date >= str(int(M.date.max()[:4]) - 5)]
-    fm = set(FULL_MEMBERS)
+    played = set(t.team1) | set(t.team2)
+    fms = [c for c in FULL_MEMBERS if c in played]                 # Afghanistan's women do not play: their place goes to an associate
+    fm = set(fms)
     vs = pd.concat([t.team1[t.team2.isin(fm)], t.team2[t.team1.isin(fm)]])
     assoc = vs[~vs.isin(fm)].value_counts()
-    return FULL_MEMBERS + list(assoc.index[:n - len(FULL_MEMBERS)])
+    return fms + list(assoc.index[:n - len(fms)])
 
 
 def compute(M, PF, D, teamfix):
@@ -235,7 +242,7 @@ def compute(M, PF, D, teamfix):
         splits[per] = (bt, bw)
 
     # ---- roles: for each period and competition scope, batting by position and against pace/spin, bowling by phase
-    scope_mask = {'all': pd.Series(True, index=B.index), 'ipl': B.competition == 'Indian Premier League',
+    scope_mask = {'all': pd.Series(True, index=B.index), 'ipl': B.competition == MAIN_LEAGUE,
                   'fr': B.competition.isin(FRANCHISE_LEAGUES), 'intl': B.topintl}
     roles = {}
     for per, plab, pk in PERIODS:

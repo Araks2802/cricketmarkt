@@ -52,7 +52,7 @@
       || '<p class="note">No player tags this week.</p>';
     $('ntop').querySelectorAll('a[data-n]').forEach(a => a.onclick = e => { e.preventDefault(); $('nq').value = a.dataset.n; apply(); window.scrollTo(0, 0); });
   }
-  fetch('/news.json').then(r => r.json()).then(d => {
+  fetch((window.CMB || '') + '/news.json').then(r => r.json()).then(d => {
     items = d.items;
     const count = i => { const m = {}; items.forEach(it => [].concat(it[i]).forEach(v => m[v] = (m[v] || 0) + 1)); return m; };
     const nc = count(6), sc = count(2);
