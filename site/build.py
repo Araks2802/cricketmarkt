@@ -800,7 +800,8 @@ def write_compare():
     per_pf = {'12m': PF[PF.date >= A['year_from']], '24m': PF[PF.date >= A['recent_from']], 'career': PF}
     tabs = {p: (AG.batting_table(x, ['player']), AG.bowling_table(x, ['player']), x.groupby('player').match_id.nunique()) for p, x in per_pf.items()}
     peers = {'12m': ('ybat', 'ybowl'), '24m': ('bat', 'bowl'), 'career': ('cbat', 'cbowl')}
-    labels = dict(phase=AN.PHASES, btype=AN.BOWL_TYPES, pace=['Against pace', 'Against spin'], bhand=AN.HANDS)
+    labels = dict(phase=AN.PHASES, btype=AN.BOWL_TYPES, pace=['Against pace', 'Against spin'], bhand=AN.HANDS,
+                  posg=['Openers', 'Top and middle order', 'Finishers', 'Tail (9-11)'])
     # splits re-indexed by player for fast lookup
     SP = {p: ({c: g for c, g in bt.items()}, {c: g for c, g in bw.items()}) for p, (bt, bw) in A['splits'].items()}
     idx, shards = [], [dict() for _ in range(N_SHARDS)]

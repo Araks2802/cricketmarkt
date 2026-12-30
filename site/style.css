@@ -114,5 +114,5 @@ tr.hl td { background: #fff4e6; }
 .stack1 > div + div { margin-top: 12px; } .tall { max-height: 430px; overflow: auto; }
 .card h2 .seasonpick { font-size: 15px; padding: 4px 8px; margin-left: 6px; border: 1px solid var(--line); border-radius: 6px; font-weight: 700; color: var(--navy); }
 .cmpgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; } @media (max-width: 900px) { .cmpgrid { grid-template-columns: 1fr; } }
-.cmpgrid svg.radar { max-width: 560px; } table.splits th.pgrp { text-align: center; border-bottom: 1px solid var(--line); } table.splits td.few { color: #aab4c0; }
+.cmpgrid svg.radar { max-width: 520px; } .rad { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; } table.splits th.pgrp { text-align: center; border-bottom: 1px solid var(--line); } table.splits td.few { color: #aab4c0; }
 table.splits td:nth-child(7), table.splits th:nth-child(7) { border-right: 2px solid var(--line); }

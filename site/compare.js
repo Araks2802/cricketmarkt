@@ -13,7 +13,7 @@
   const num = d => v => v === null || v === undefined || v === '' ? '–' : typeof v === 'number' ? (d ? v.toFixed(d) : v.toLocaleString()) : esc(v);
 
   function radar(axes, series) {
-    const W = 560, H = 330, cx = W / 2, cy = H / 2, R = 110, n = axes.length;
+    const W = 520, H = 300, cx = W / 2, cy = H / 2, R = 100, n = axes.length;
     const pt = (i, v) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; return [cx + R * v / 100 * Math.cos(a), cy + R * v / 100 * Math.sin(a)]; };
     let o = `<svg class="chart radar" viewBox="0 0 ${W} ${H}">`;
     for (const ring of [25, 50, 75, 100]) o += `<polygon points="${axes.map((_, i) => pt(i, ring).join(',')).join(' ')}" fill="none" stroke="#e3e8ef"/>`;
@@ -43,31 +43,33 @@
     const b = sum(p && p.x.b_phase), w = sum(p && p.x.w_phase);
     return [b[0] >= 30 ? 100 * (b[1] - b[2]) / b[0] : null, w[0] >= 30 ? 24 * (w[2] - w[1]) / w[0] : null];
   }
-  function statsTable(ps, ds) {
+  function statsTable(ps, ds, part) {
     const g = i => ds.map(d => d ? d.s[i] : null), pr = ds.map(par);
     const R = [['sec', 'Batting'], ['Matches', 0, 1, 0], ['Innings', 1, 1, 0], ['Runs', 2, 1, 0], ['Average', 3, 1, 1], ['Strike rate', 4, 1, 1], ['50s', 5, 1, 0], ['100s', 6, 1, 0],
       ['Highest score', 7, 0, 0], ['4s', 8, 1, 0], ['6s', 9, 1, 0], ['par', 'Runs vs par per 100 balls', 0, 1, 1],
       ['sec', 'Bowling'], ['Innings', 10, 1, 0], ['Overs', 11, 0, 0], ['Wickets', 12, 1, 0], ['Economy', 13, -1, 2], ['Average', 14, -1, 1], ['Strike rate', 15, -1, 1],
       ['Best', 16, 0, 0], ['4+ wickets', 17, 1, 0], ['par', 'Runs saved per 4 overs vs par', 1, 1, 2]];
     const head = `<tr><th></th>${ps.map((p, k) => `<th class="n"><a href="/players/${p[1]}/" style="color:${COL[k]}">${esc(p[0])}</a><div class="note" style="text-transform:none;font-weight:400">${esc(p[3] || p[2])}</div></th>`).join('')}</tr>`;
-    const body = R.map(r => r[0] === 'sec' ? `<tr class="sub"><td colspan="3">${r[1]}</td></tr>`
+    const cut = R.findIndex((x, i) => i > 0 && x[0] === 'sec'), rows = part === 0 ? R.slice(1, cut) : R.slice(cut + 1);
+    const body = rows.map(r => r[0] === 'sec' ? `<tr class="sub"><td colspan="3">${r[1]}</td></tr>`
       : r[0] === 'par' ? pairRow(r[1], pr[0][r[2]], pr[1][r[2]], r[3], v => sgn(v, r[4]))
       : pairRow(r[0], ...g(r[1]), r[2], num(r[3]))).join('');
     return `<div class="scroll"><table class="sbs"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
   }
-  function radars(ds, per) {
+  function radars(ds, per, only) {
     let o = '';
-    [['Batting', META.bat, 0], ['Bowling', META.bowl, 1]].forEach(([t, axes, i]) => {
+    [['Batting', META.bat, 0], ['Bowling', META.bowl, 1]].filter(x => x[2] === only).forEach(([t, axes, i]) => {
       const g = ds.map(d => d && d.r[i]);
       if (!g.some(Boolean)) return;
       const few = g.map((x, k) => x ? '' : `<span style="color:${COL[k]}">${esc(PS[k][0])}: too few balls</span>`).filter(Boolean);
-      o += `<div><b>${t}</b> <span class="note">percentile vs ${META.n[per][i].toLocaleString()} players</span> ${few.join(' ')}`
+      o += `<div class="rad"><span class="note">Percentile vs ${META.n[per][i].toLocaleString()} players (100 = best)</span> ${few.join(' ')}`
         + radar(axes.map(a => a[0]), g.map((x, k) => ({ vals: x ? x.slice(0, axes.length).map(v => v[1]) : null, color: COL[k] }))) + '</div>';
     });
-    return o || `<p class="note">Neither player has ${META.min[per]}+ balls in this period, so there is no radar.</p>`;
+    return o || `<p class="note" style="margin-top:12px">No radar: neither player has ${META.min[per]}+ balls ${only ? 'bowled' : 'faced'} in this period.</p>`;
   }
   const VIEWS = [['b_phase', 'Batting by phase', 'phase'], ['b_pace', 'Batting against pace and spin', 'pace'], ['b_btype', 'Batting against each bowling type', 'btype'],
-                 ['w_phase', 'Bowling by phase', 'phase'], ['w_bhand', 'Bowling to right- and left-handers', 'bhand']];
+                 ['w_phase', 'Bowling by phase', 'phase'], ['w_bhand', 'Bowling to right- and left-handers', 'bhand'],
+                 ['w_posg', 'Bowling to openers, middle order and finishers', 'posg']];
   function splits(ps, ds) {
     const v = VIEWS.find(x => x[0] === view), labs = META.labels[v[2]], bat = view[0] === 'b';
     const A = ds.map(d => { const m = {}; ((d && d.x[view]) || []).forEach(r => m[r[0]] = r); return m; });
@@ -103,7 +105,8 @@
     PS = ps;
     const none = ps.filter((p, k) => !ds[k]).map(p => esc(p[0]));
     $('cout').innerHTML = (none.length ? `<div class="warn">${none.join(' and ')} did not play in this period.</div>` : '')
-      + `<div class="cmpgrid"><div class="card"><h2>Side by side</h2>${statsTable(ps, ds)}</div><div class="card"><h2>Radar</h2>${radars(ds, per)}</div></div>` + splits(ps, ds);
+      + `<div class="cmpgrid"><div class="card"><h2>Batting</h2>${statsTable(ps, ds, 0)}${radars(ds, per, 0)}</div>`
+      + `<div class="card"><h2>Bowling</h2>${statsTable(ps, ds, 1)}${radars(ds, per, 1)}</div></div>` + splits(ps, ds);
     $('cv').onchange = e => { view = e.target.value; draw(); };
   }
 

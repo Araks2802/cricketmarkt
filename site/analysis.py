@@ -216,6 +216,9 @@ def compute(M, PF, D, teamfix):
                                                               dots=('bdot', 'sum'), fours=('is4', 'sum'), sixes=('is6', 'sum')).reset_index()
     mw = mw[(mw.balls > 0) | (mw.runs > 0)]
 
+    posg = B.bat_pos.map({1: 'Openers', 2: 'Openers', 3: 'Top and middle order', 4: 'Top and middle order', 5: 'Top and middle order',
+                          6: 'Finishers', 7: 'Finishers', 8: 'Finishers'}).fillna('Tail (9-11)')
+    B['posg'] = posg
     # ---- splits for the compare page: by phase, against bowling type / batter hand, for each period
     splits = {}
     for per, x in (('12m', B[B.date >= year_from]), ('24m', B[B.date >= recent_from]), ('career', B)):
@@ -226,15 +229,12 @@ def compute(M, PF, D, teamfix):
             g['outs'] = x[x.outme == 1].groupby(['batter', col]).size().reindex(g.index).fillna(0)
             bt[col] = g
         bw = {}
-        for col in ('phase', 'bhand'):
+        for col in ('phase', 'bhand', 'posg'):
             bw[col] = x.groupby(['bowler', col]).agg(balls=('legal', 'sum'), runs=('conc', 'sum'), wkts=('bwk', 'sum'), dots=('bdot', 'sum'),
                                                      fours=('is4', 'sum'), sixes=('is6', 'sum'), par=('par_c', 'sum'))
         splits[per] = (bt, bw)
 
     # ---- roles: for each period and competition scope, batting by position and against pace/spin, bowling by phase
-    posg = B.bat_pos.map({1: 'Openers', 2: 'Openers', 3: 'Top and middle order', 4: 'Top and middle order', 5: 'Top and middle order',
-                          6: 'Finishers', 7: 'Finishers', 8: 'Finishers'}).fillna('')
-    B['posg'] = posg
     scope_mask = {'all': pd.Series(True, index=B.index), 'ipl': B.competition == 'Indian Premier League',
                   'fr': B.competition.isin(FRANCHISE_LEAGUES), 'intl': B.topintl}
     roles = {}
