@@ -32,6 +32,7 @@ def run(gender, mode):
             if step('src/fees_wiki.py'): sys.exit('fees failed')
     else:
         print(f'\n[{gender}] no new or changed matches: tables left as they are')
+    step('src/photo_credits.py')                                            # new photos get their author and licence (not fatal)
     if step('src/news.py'): print(f'[{gender}] news feeds failed: keeping the headlines from the last run')   # never fatal
     f = ROOT / 'data' / f'checks{sfx}.txt'
     with open(f, 'w') as out:

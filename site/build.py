@@ -59,7 +59,7 @@ def ago(dob):
 
 FOOT = ('Match data: <a href="https://cricsheet.org">Cricsheet</a> (<a href="https://opendatacommons.org/licenses/by/1-0/">ODC-BY</a>). '
         'Player facts: <a href="https://www.wikidata.org">Wikidata</a> (CC0) and <a href="https://en.wikipedia.org">Wikipedia</a> '
-        '(<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA</a>). ' + ('' if WOMEN else 'IPL fees: Wikipedia. ') + 'Photos: Wikimedia Commons, credited on each photo. '
+        '(<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA</a>). ' + ('' if WOMEN else 'IPL fees: Wikipedia. ') + 'Photos: Wikimedia Commons, with author and licence under each photo. '
         + ("Women's T20 only. " if WOMEN else "Men's T20 only. Matches involving Afghanistan are withheld by Cricsheet and are missing here. ") + '<a href="/about/">About the data</a>.')
 
 
@@ -69,7 +69,7 @@ def page(path, title, body, desc='', scripts=()):
     extra = ''.join(f'<script src="/{s}" defer></script>' for s in scripts)
     doc = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{E(title)} · CricketMarkt</title><meta name="description" content="{E(desc or title)}"><link rel="stylesheet" href="/style.css">
-<script>document.documentElement.className='js{" women" if WOMEN else ""}';window.CMB='{BASE}'</script></head><body>
+<script>document.documentElement.className='js';window.CMB='{BASE}'</script></head><body>
 <header class="top"><div class="in"><a class="logo" href="/">Cricket<b>Markt</b></a><div class="gtog" role="group" aria-label="Men or women">@@TOGGLE@@</div>
 <nav><a href="/players/">Players</a><a href="/leagues/">Leagues</a><a href="/roles/">Roles</a><a href="/compare/">Compare</a><a href="/news/">News</a><a href="/about/">About</a></nav>
 <div class="search"><input type="search" placeholder="Search players, teams, leagues" aria-label="Search"></div></div></header>
@@ -155,6 +155,9 @@ KEEP_DAYS_NEWS = 90
 A = AN.compute(M, PF, D, TEAMFIX)
 CMP_IDS = set(A['bat_pct'].index) | set(A['bowl_pct'].index) | set(A['cbat_pct'].index) | set(A['cbowl_pct'].index)
 # news: headlines from public RSS feeds (src/news.py), newest first, with the players each one names
+from urllib.parse import unquote as _unq
+photo_file = lambda u: _unq(str(u).rsplit('/', 1)[-1]).replace('_', ' ')
+_pc = DCACHE / 'photo_credits.json'; PHOTO_CREDIT = json.loads(_pc.read_text()) if _pc.exists() else {}
 _nf = DCACHE / 'news.json'; _nt = DCLEAN / 'news_players.csv'
 NEWS = json.loads(_nf.read_text()) if _nf.exists() else []
 _tags = pd.read_csv(_nt, dtype=str) if _nt.exists() else pd.DataFrame(columns=['link', 'player_id'])
@@ -199,8 +202,13 @@ def player_page(pid, p):
     d = DET.loc[pid]; nm = d.display
     ba = BAT_ALL.loc[pid] if pid in BAT_ALL.index else None; bo = BOWL_ALL.loc[pid] if pid in BOWL_ALL.index else None
     age = ago(d.dob)
-    photo = (f'<div><img src="{E(d.photo)}?width=240" alt="{E(nm)}" loading="lazy"><div class="credit">Photo: <a href="{E(d.photo.replace("Special:FilePath/", "File:"))}">Wikimedia Commons</a> (licence on the file page)</div></div>'
-             if isinstance(d.photo, str) else f'<div class="ph">{E("".join(w[0] for w in nm.split()[:2]).upper())}</div>')
+    cr = PHOTO_CREDIT.get(photo_file(d.photo)) if isinstance(d.photo, str) else None
+    if cr and cr.get('ok'):                     # credited the way its licence asks: author, licence (linked), and the file page
+        lic = f'<a href="{E(cr["licence_url"])}">{E(cr["licence"])}</a>' if cr.get('licence_url') else E(cr['licence'])
+        photo = (f'<div><img src="{E(d.photo)}?width=240" alt="{E(nm)}" loading="lazy"><div class="credit">Photo: {E(cr["author"]) or "unknown author"}, {lic}, '
+                 f'via <a href="{E(d.photo.replace("Special:FilePath/", "File:"))}">Wikimedia Commons</a></div></div>')
+    else:                                        # no photo, or one whose licence we could not confirm: initials instead
+        photo = f'<div class="ph">{E("".join(w[0] for w in nm.split()[:2]).upper())}</div>'
     facts = [('Born', (f'{E(dmy(d.dob))} (age {age})' if age is not None else '')), ('Country', E(d.country) if isinstance(d.country, str) else ''),
              ('Batting', E(d.batting) if isinstance(d.batting, str) else ''), ('Bowling', E(d.bowling) if isinstance(d.bowling, str) and d.bowling.lower() != 'none' else ''),
              ('Role', E(d.role) if isinstance(d.role, str) else ''), ('T20 career', f'{E(dmy(d.first_match))} to {E(dmy(d.last_match))}'),

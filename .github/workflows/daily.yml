@@ -1,0 +1,70 @@
+# Every day: new Cricsheet matches, player details, fees, news and photo credits for men and women -> checks -> build both sites -> publish.
+# If any check fails, update.py stops with an error and nothing is published: the live site keeps yesterday's version.
+name: Daily update
+
+on:
+  schedule:
+    - cron: '30 3 * * *'          # 03:30 UTC every day (09:00 in India)
+  workflow_dispatch:              # plus a "Run workflow" button on the Actions tab
+
+concurrency:
+  group: daily-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write             # to save the updated caches (Wikidata, Wikipedia, news, photo credits) back to the repo
+      deployments: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      # the raw Cricsheet files are kept between runs, so each day downloads only the 'recently added' zip, not everything
+      - uses: actions/cache@v4
+        with:
+          path: |
+            data/raw
+            data/raw_women
+          key: cricsheet-raw-${{ github.run_id }}
+          restore-keys: cricsheet-raw-
+
+      - name: Update data and run the checks
+        run: python update.py
+
+      - name: Build the men's and women's sites
+        run: |
+          python site/build.py
+          CM_GENDER=female python site/build.py
+          echo "files: $(find dist -type f | wc -l) (Cloudflare free plan limit: 20,000)"
+
+      - name: Save the updated caches
+        run: |
+          git config user.name "cricketmarkt-bot"
+          git config user.email "cricketmarkt-bot@users.noreply.github.com"
+          git add data/cache data/cache_women
+          git diff --cached --quiet || (git commit -m "Daily update: caches $(date -u +%F)" && git push)
+
+      - name: Create the Cloudflare Pages project (first run only)
+        continue-on-error: true
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages project create cricketmarkt --production-branch=main
+
+      - name: Publish to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=cricketmarkt --branch=main
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}

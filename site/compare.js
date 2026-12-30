@@ -71,6 +71,9 @@
                  ['w_phase', 'Bowling by phase', 'phase'], ['w_bhand', 'Bowling to right- and left-handers', 'bhand'],
                  ['w_posg', 'Bowling to openers, middle order and finishers', 'posg']];
   function splits(ps, ds) {
+    const [sb, sw] = shows(ds), avail = VIEWS.filter(x => x[0][0] === 'b' ? sb : sw);
+    if (!avail.length) return '';
+    if (!avail.some(x => x[0] === view)) view = avail[0][0];
     const v = VIEWS.find(x => x[0] === view), labs = META.labels[v[2]], bat = view[0] === 'b';
     const A = ds.map(d => { const m = {}; ((d && d.x[view]) || []).forEach(r => m[r[0]] = r); return m; });
     // [heading, value, better (1 high / -1 low / 0), decimals, signed?]
@@ -88,10 +91,21 @@
       const better = c[2] && x !== null && y !== null && x !== y && !few && !fewo && (c[2] > 0 ? x > y : x < y);
       return `<td class="n${few ? ' few' : ''}">${better ? '<b>' + show(c, x) + '</b>' : show(c, x)}</td>`;
     }).join('')).join('') + '</tr>').join('');
-    return `<div class="card"><h2>Splits <select id="cv" class="seasonpick">${VIEWS.map(x => `<option value="${x[0]}"${x[0] === view ? ' selected' : ''}>${x[1]}</option>`).join('')}</select></h2>`
+    return `<div class="card"><h2>Splits <select id="cv" class="seasonpick">${avail.map(x => `<option value="${x[0]}"${x[0] === view ? ' selected' : ''}>${x[1]}</option>`).join('')}</select></h2>`
       + (order.length ? `<div class="scroll"><table class="splits"><thead>${head}</thead><tbody>${body}</tbody></table></div><p class="note">Grey = fewer than 30 balls, too few to read much into. `
         + `${bat ? 'Balls faced exclude wides.' : 'Overs count legal balls; runs include wides and no-balls.'}</p>`
         : '<p class="note">Neither player has balls of this kind in this period.</p>') + '</div>';
+  }
+  // show batting or bowling only if one of the two players has done enough of it in this period (two batters: no bowling card)
+  const balls = (d, k) => ((d && d.x[k]) || []).reduce((a, r) => a + r[1], 0);
+  const MIN_SHOW = 60;
+  const shows = ds => [ds.some(d => balls(d, 'b_phase') >= MIN_SHOW), ds.some(d => balls(d, 'w_phase') >= MIN_SHOW)];
+  function cards(ps, ds, per) {
+    const [bat, bowl] = shows(ds);
+    const c = [bat && `<div class="card"><h2>Batting</h2>${statsTable(ps, ds, 0)}${radars(ds, per, 0)}</div>`,
+               bowl && `<div class="card"><h2>Bowling</h2>${statsTable(ps, ds, 1)}${radars(ds, per, 1)}</div>`].filter(Boolean);
+    if (!c.length) return '<div class="card"><p class="note">Neither player has 60+ balls in this period.</p></div>';
+    return c.length === 2 ? `<div class="cmpgrid">${c.join('')}</div>` : `<div class="cmp1">${c[0]}</div>`;
   }
   let token = 0, PS = [];
   async function draw() {
@@ -105,8 +119,7 @@
     PS = ps;
     const none = ps.filter((p, k) => !ds[k]).map(p => esc(p[0]));
     $('cout').innerHTML = (none.length ? `<div class="warn">${none.join(' and ')} did not play in this period.</div>` : '')
-      + `<div class="cmpgrid"><div class="card"><h2>Batting</h2>${statsTable(ps, ds, 0)}${radars(ds, per, 0)}</div>`
-      + `<div class="card"><h2>Bowling</h2>${statsTable(ps, ds, 1)}${radars(ds, per, 1)}</div></div>` + splits(ps, ds);
+      + cards(ps, ds, per) + splits(ps, ds);
     $('cv').onchange = e => { view = e.target.value; draw(); };
   }
 
