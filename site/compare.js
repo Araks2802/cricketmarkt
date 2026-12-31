@@ -62,7 +62,9 @@
       const g = ds.map(d => d && d.r[i]);
       if (!g.some(Boolean)) return;
       const few = g.map((x, k) => x ? '' : `<span style="color:${COL[k]}">${esc(PS[k][0])}: too few balls</span>`).filter(Boolean);
-      o += `<div class="rad"><span class="note">Percentile vs ${META.n[per][i].toLocaleString()} players (100 = best)</span> ${few.join(' ')}`
+      const grp = g.filter(Boolean).map((x, k) => x.length > axes.length + 1 ? `${x[axes.length + 2].toLocaleString()} ${x[axes.length + 1]}` : '');
+      const same = new Set(grp).size === 1;
+      o += `<div class="rad"><span class="note">Percentile within ${same ? grp[0] : grp.join(' and ')} (100 = best)${same ? '' : '. Different groups: read the numbers, not just the shapes'}</span> ${few.join(' ')}`
         + radar(axes.map(a => a[0]), g.map((x, k) => ({ vals: x ? x.slice(0, axes.length).map(v => v[1]) : null, color: COL[k] }))) + '</div>';
     });
     return o || `<p class="note" style="margin-top:12px">No radar: neither player has ${META.min[per]}+ balls ${only ? 'bowled' : 'faced'} in this period.</p>`;
@@ -83,16 +85,19 @@
                         ['Dot %', r => 100 * r[4] / r[1], 1, 1], ['Saved /4 ov', r => 24 * (r[7] - r[2]) / r[1], 1, 2, 1]];
     const val = (c, r) => r && r[1] > 0 ? c[1](r) : null;
     const show = (c, x) => x === null ? '–' : c[4] ? sgn(x, c[3]) : c[0] === 'Overs' ? `${Math.floor(x / 6)}${x % 6 ? '.' + (x % 6) : ''}` : c[3] ? x.toFixed(c[3]) : x.toLocaleString();
-    const head = `<tr><th></th>${ps.map((p, k) => `<th class="n pgrp" colspan="${cols.length}" style="color:${COL[k]}">${esc(p[0])}</th>`).join('')}</tr>`
-      + `<tr><th></th>${ps.map(() => cols.map(c => `<th class="n">${c[0]}</th>`).join('')).join('')}</tr>`;
+    // one column per stat, the two players next to each other under it: read across a row to compare
+    const ini = p => p[0].split(' ').map(w => w[0]).join('').slice(0, 3);
+    const head = `<tr><th></th>${cols.map(c => `<th class="n sg" colspan="2">${c[0]}</th>`).join('')}</tr>`
+      + `<tr><th></th>${cols.map(() => ps.map((p, k) => `<th class="n pk${k}" title="${esc(p[0])}">${esc(ini(p))}</th>`).join('')).join('')}</tr>`;
     const order = labs.map((_, i) => i).filter(i => A.some(m => m[i]));
-    const body = order.map(i => `<tr><td>${esc(labs[i])}</td>` + ps.map((_, k) => cols.map(c => {
-      const x = val(c, A[k][i]), y = val(c, A[1 - k][i]), few = A[k][i] && A[k][i][1] < 30, fewo = A[1 - k][i] && A[1 - k][i][1] < 30;
-      const better = c[2] && x !== null && y !== null && x !== y && !few && !fewo && (c[2] > 0 ? x > y : x < y);
-      return `<td class="n${few ? ' few' : ''}">${better ? '<b>' + show(c, x) + '</b>' : show(c, x)}</td>`;
-    }).join('')).join('') + '</tr>').join('');
+    const body = order.map(i => `<tr><td>${esc(labs[i])}</td>` + cols.map(c => {
+      const v = A.map(m => val(c, m[i])), few = A.map(m => m[i] && m[i][1] < 30);
+      const win = c[2] && v[0] !== null && v[1] !== null && v[0] !== v[1] && !few[0] && !few[1] ? ((c[2] > 0) === (v[0] > v[1]) ? 0 : 1) : -1;
+      return v.map((x, k) => `<td class="n pk${k}${few[k] ? ' few' : ''}${win === k ? ' win' : ''}">${show(c, x)}</td>`).join('');
+    }).join('') + '</tr>').join('');
+    const legend = ps.map((p, k) => `<span class="pk${k}"><b>${esc(ini(p))}</b> = ${esc(p[0])}</span>`).join(' · ');
     return `<div class="card"><h2>Splits <select id="cv" class="seasonpick">${avail.map(x => `<option value="${x[0]}"${x[0] === view ? ' selected' : ''}>${x[1]}</option>`).join('')}</select></h2>`
-      + (order.length ? `<div class="scroll"><table class="splits"><thead>${head}</thead><tbody>${body}</tbody></table></div><p class="note">Grey = fewer than 30 balls, too few to read much into. `
+      + (order.length ? `<p class="note">${legend}. The better figure in each pair is highlighted.</p><div class="scroll"><table class="splits"><thead>${head}</thead><tbody>${body}</tbody></table></div><p class="note">Grey = fewer than 30 balls, too few to read much into. `
         + `${bat ? 'Balls faced exclude wides.' : 'Overs count legal balls; runs include wides and no-balls.'}</p>`
         : '<p class="note">Neither player has balls of this kind in this period.</p>') + '</div>';
   }

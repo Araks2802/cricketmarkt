@@ -81,14 +81,30 @@ def _phase(B):
     return t20.where(B.competition != 'The Hundred', hun).astype(str)
 
 
+GROUP_MIN = 25          # a peer group smaller than this is too small to rank in: those players are ranked against everyone
+
+
 def _pct(df, measures):
-    """Percentile (0-100, higher = better) of each qualified player on each measure."""
-    out = pd.DataFrame(index=df.index)
-    for key, _, better, *_ in measures:
-        v = df[key]; ok = v.notna()
-        r = (v[ok] * better).rank(pct=True, method='average')
-        out[key] = (100 * (r - 0.5 / max(ok.sum(), 1))).round()          # midpoint rank: the single best of 400 is 100, the worst 0
+    """Percentile (0-100, higher = better) of each qualified player on each measure, within his peer group (df.grp)."""
+    out = pd.DataFrame(index=df.index, columns=[k for k, *_ in measures], dtype=float)
+    for g, x in df.groupby('grp'):
+        for key, _, better, *_ in measures:
+            v = x[key]; ok = v.notna()
+            if not ok.any(): continue
+            r = (v[ok] * better).rank(pct=True, method='average')
+            out.loc[r.index, key] = (100 * (r - 0.5 / ok.sum())).round()   # midpoint rank: the single best of 100 is 100, the worst 0
     return out
+
+
+def _groups(df, role, labels, fallback):
+    """Each player's peer group: his usual role, or everyone if that group is too small."""
+    g = role.reindex(df.index).map(labels).fillna(fallback)
+    n = g.value_counts()
+    return g.where(g.map(n) >= GROUP_MIN, fallback)
+
+
+BAT_GROUP = {'Openers': 'openers', 'Top and middle order': 'top and middle-order batters', 'Finishers': 'finishers'}
+BOWL_GROUP = {'pace': 'pace bowlers', 'spin': 'spinners'}
 
 
 def _peers(B, minb):
@@ -111,6 +127,9 @@ def _peers(B, minb):
         n = x.n.reindex(bat.index).fillna(0)
         bat[f'{k}_sr'] = (100 * x.runs / x.n).reindex(bat.index).where(n >= MIN_PHASE)
     bat = bat[bat.balls >= minb]
+    # batting peers: where he batted most often in this period
+    usual = faced.groupby(['batter', 'posg']).size().reset_index(name='n').sort_values('n').drop_duplicates('batter', keep='last').set_index('batter').posg
+    bat['grp'] = _groups(bat, usual, BAT_GROUP, 'batters')
 
     g = B.groupby('bowler')
     bowl = pd.DataFrame({'balls': g.legal.sum(), 'runs': g.conc.sum(), 'wkts': g.bwk.sum(), 'dots': g.bdot.sum()})
@@ -125,6 +144,8 @@ def _peers(B, minb):
         n = x.n.reindex(bowl.index).fillna(0)
         bowl[f'{k}_econ'] = (6 * x.runs / x.n.where(x.n > 0)).reindex(bowl.index).where(n >= MIN_PHASE)
     bowl = bowl[bowl.balls >= minb]
+    kind = B.drop_duplicates('bowler').set_index('bowler').btype.map(lambda t: 'pace' if t in PACE else ('spin' if t != 'Unknown' else None))
+    bowl['grp'] = _groups(bowl, kind, BOWL_GROUP, 'bowlers')
     return bat, _pct(bat, BAT_MEASURES), bowl, _pct(bowl, BOWL_MEASURES)
 
 
@@ -194,6 +215,14 @@ def compute(M, PF, D, teamfix):
     outs = B[B.outb == 1].groupby(['out_player', 'out_kind']).size()
     wk = B[B.bwk == 1].groupby(['bowler', 'out_kind']).size()
 
+    det = D.set_index('player_id')
+    btype = det.bowling.map(bowl_type); bhand = det.batting.map(hand)
+    B['btype'] = B.bowler.map(btype).fillna('Unknown'); B['bhand'] = B.batter.map(bhand).fillna('Unknown')
+    B['pace'] = np.where(B.btype.isin(PACE), 'Against pace', np.where(B.btype == 'Unknown', '', 'Against spin'))
+    posg = B.bat_pos.map({1: 'Openers', 2: 'Openers', 3: 'Top and middle order', 4: 'Top and middle order', 5: 'Top and middle order',
+                          6: 'Finishers', 7: 'Finishers', 8: 'Finishers'}).fillna('Tail (9-11)')
+    B['posg'] = posg
+    R = B[B.date >= recent_from]; Y = B[B.date >= year_from]      # again, now with styles and positions
     bat, bat_pct, bowl, bowl_pct = _peers(R, MIN_BALLS)
     cbat, cbat_pct, cbowl, cbowl_pct = _peers(B, MIN_CAREER)
     ybat, ybat_pct, ybowl, ybowl_pct = _peers(Y, MIN_YEAR)
@@ -204,10 +233,6 @@ def compute(M, PF, D, teamfix):
     fyw = pf[pf.bowled & (pf.balls_bowled > 0)].groupby(['player', 'year']).agg(balls=('balls_bowled', 'sum'), conc=('runs_conceded', 'sum'), wkts=('wickets', 'sum'))
 
     # ---- matchups: one row per competition, year, opponent, phase and bowling type (batting) or batting hand (bowling)
-    det = D.set_index('player_id')
-    btype = det.bowling.map(bowl_type); bhand = det.batting.map(hand)
-    B['btype'] = B.bowler.map(btype).fillna('Unknown'); B['bhand'] = B.batter.map(bhand).fillna('Unknown')
-    B['pace'] = np.where(B.btype.isin(PACE), 'Against pace', np.where(B.btype == 'Unknown', '', 'Against spin'))
     B['year'] = B.date.str[:4].astype(int)
     pairs = B[['competition', 'bat_team', 'bowl_team']].drop_duplicates()
     fix = {(c, t): teamfix(c, t) for c, a, b_ in pairs.itertuples(index=False) for t in (a, b_)}
@@ -223,9 +248,6 @@ def compute(M, PF, D, teamfix):
                                                               dots=('bdot', 'sum'), fours=('is4', 'sum'), sixes=('is6', 'sum')).reset_index()
     mw = mw[(mw.balls > 0) | (mw.runs > 0)]
 
-    posg = B.bat_pos.map({1: 'Openers', 2: 'Openers', 3: 'Top and middle order', 4: 'Top and middle order', 5: 'Top and middle order',
-                          6: 'Finishers', 7: 'Finishers', 8: 'Finishers'}).fillna('Tail (9-11)')
-    B['posg'] = posg
     # ---- splits for the compare page: by phase, against bowling type / batter hand, for each period
     splits = {}
     for per, x in (('12m', B[B.date >= year_from]), ('24m', B[B.date >= recent_from]), ('career', B)):
@@ -274,15 +296,16 @@ def compute(M, PF, D, teamfix):
                 cbat=cbat, cbat_pct=cbat_pct, cbowl=cbowl, cbowl_pct=cbowl_pct, ybat=ybat, ybat_pct=ybat_pct, ybowl=ybowl, ybowl_pct=ybowl_pct,
                 form_bat=fyb, form_bowl=fyw, splits=splits, top_nations=TOP, btype=btype, bhand=bhand,
                 mbat=mb.set_index('batter').sort_index(), mbowl=mw.set_index('bowler').sort_index(), roles=roles,
-                recent_from=recent_from, year_from=year_from, n_bat=len(bat), n_bowl=len(bowl), n_cbat=len(cbat), n_cbowl=len(cbowl),
+                recent_from=recent_from, year_from=year_from, n_bat=len(bat), n_bowl=len(bowl), n_cbat=len(cbat), n_cbowl=len(cbowl), gsize={k: d.grp.value_counts().to_dict() for k, d in (('bat', bat), ('bowl', bowl), ('cbat', cbat), ('cbowl', cbowl), ('ybat', ybat), ('ybowl', ybowl))},
                 n_ybat=len(ybat), n_ybowl=len(ybowl))
 
 
 def strengths(A, pid):
     """Plain-language strengths and weaknesses: a measure in his peers' top 20% is a strength, bottom 20% a weakness."""
     good, bad = [], []
-    for measures, df, pc, noun in ((BAT_MEASURES, A['bat'], A['bat_pct'], 'batters'), (BOWL_MEASURES, A['bowl'], A['bowl_pct'], 'bowlers')):
+    for measures, df, pc in ((BAT_MEASURES, A['bat'], A['bat_pct']), (BOWL_MEASURES, A['bowl'], A['bowl_pct'])):
         if pid not in pc.index: continue
+        noun = df.at[pid, 'grp']
         for key, label, better, s_txt, w_txt in measures:
             p = pc.at[pid, key]
             if pd.isna(p): continue

@@ -115,7 +115,6 @@ tr.hl td { background: #fff4e6; }
 .card h2 .seasonpick { font-size: 15px; padding: 4px 8px; margin-left: 6px; border: 1px solid var(--line); border-radius: 6px; font-weight: 700; color: var(--navy); }
 .cmpgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; } @media (max-width: 900px) { .cmpgrid { grid-template-columns: 1fr; } }
 .cmpgrid svg.radar { max-width: 520px; } .rad { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; } table.splits th.pgrp { text-align: center; border-bottom: 1px solid var(--line); } table.splits td.few { color: #aab4c0; }
-table.splits td:nth-child(7), table.splits th:nth-child(7) { border-right: 2px solid var(--line); }
 /* Men / Women switch */
 .gtog { display: flex; background: rgba(255,255,255,.1); border-radius: 99px; padding: 3px; }
 .gtog a { color: #cfe0f5; font-weight: 700; font-size: 13px; padding: 4px 12px; border-radius: 99px; } .gtog a:hover { text-decoration: none; color: #fff; }
@@ -149,3 +148,8 @@ html.women svg.chart line[stroke="#eef1f5"], html.women svg.chart line[stroke="#
 html.women svg.chart circle[fill="#b8c2cf"] { fill: #4a5870; }
 html.women .good h3 { color: #5fd38f; } html.women .bad h3 { color: #ff7d74; }
 .cmp1 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; } .cmp1 .card { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-items: start; } .cmp1 .card h2 { grid-column: 1 / -1; } .cmp1 .rad { margin-top: 0; border-top: 0; padding-top: 0; } @media (max-width: 900px) { .cmp1 .card { grid-template-columns: 1fr; } }
+table.splits th.sg { text-align: center; border-bottom: 1px solid var(--line); border-left: 2px solid var(--line); }
+table.splits td.pk0, table.splits th.pk0 { border-left: 2px solid var(--line); }
+table.splits .pk0 { color: #1a5fb4; } table.splits .pk1 { color: #e8590c; } table.splits td.pk0, table.splits td.pk1 { color: var(--ink); }
+table.splits th.pk0, table.splits th.pk1 { font-size: 11px; } .pk0 b { color: #1a5fb4; } .pk1 b { color: #e8590c; }
+table.splits td.win { font-weight: 700; } table.splits td.pk0.win { background: #e8f0fb; } table.splits td.pk1.win { background: #fdeee4; }

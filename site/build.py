@@ -300,9 +300,11 @@ def compare_block(pid):
         return out
     parts = []
     if pid in A['bat_pct'].index:
-        parts.append(f'<div><b>Batting</b> <span class="note">vs {A["n_bat"]:,} batters</span>{bars(AN.BAT_MEASURES, A["bat"], A["bat_pct"])}</div>')
+        g = A['bat'].at[pid, 'grp']
+        parts.append(f'<div><b>Batting</b> <span class="note">vs {A["gsize"]["bat"][g]:,} {E(g)}</span>{bars(AN.BAT_MEASURES, A["bat"], A["bat_pct"])}</div>')
     if pid in A['bowl_pct'].index:
-        parts.append(f'<div><b>Bowling</b> <span class="note">vs {A["n_bowl"]:,} bowlers</span>{bars(AN.BOWL_MEASURES, A["bowl"], A["bowl_pct"])}</div>')
+        g = A['bowl'].at[pid, 'grp']
+        parts.append(f'<div><b>Bowling</b> <span class="note">vs {A["gsize"]["bowl"][g]:,} {E(g)}</span>{bars(AN.BOWL_MEASURES, A["bowl"], A["bowl_pct"])}</div>')
     if not parts:
         return ''
     good, bad = AN.strengths(A, pid)
@@ -314,8 +316,8 @@ def compare_block(pid):
     inner += par_line(pid)
     return (f'<div class="card"><h2>How he compares, last 24 months</h2>{inner}'
             f'<p class="note">Each bar is a percentile: 85 means better than 85% of the group (for economy, balls per wicket and dot balls faced, lower counts as better). '
-            f'The group is every player with {AN.MIN_BALLS}+ balls faced (batting) or bowled (bowling) since {E(dmy(A["recent_from"]))}, all men\'s T20 competitions together, '
-            f'so openers, finishers, internationals and domestic players share one group. Powerplay and death measures need {AN.MIN_PHASE}+ balls in that phase. '
+            f'He is ranked against players in the same role with {AN.MIN_BALLS}+ balls faced or bowled since {E(dmy(A["recent_from"]))}: batters by where they '
+            f'usually bat (openers, 3-5, finishers 6-8), bowlers by pace or spin. All men\'s T20 competitions together. Powerplay and death measures need {AN.MIN_PHASE}+ balls in that phase. '
             f'Green = top 20%, red = bottom 20%.</p></div>')
 
 
@@ -867,7 +869,8 @@ def write_compare():
             radar = []
             for key, ms in zip(peers[p], (AN.BAT_MEASURES, AN.BOWL_MEASURES)):
                 df, pc = A[key], A[key + '_pct']
-                radar.append([[rnd(df.at[pid, k]), rnd(pc.at[pid, k])] for k, *_ in ms] + [int(df.at[pid, 'balls'])] if pid in pc.index else None)
+                gk = df.at[pid, 'grp'] if pid in pc.index else None
+                radar.append([[rnd(df.at[pid, k]), rnd(pc.at[pid, k])] for k, *_ in ms] + [int(df.at[pid, 'balls']), gk, int(A['gsize'][key][gk])] if pid in pc.index else None)
             out[p] = dict(s=st, x=spl, r=radar)
         shards[sh][d.slug] = out
     (SOUT / 'cmp').mkdir(exist_ok=True)
