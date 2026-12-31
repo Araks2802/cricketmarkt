@@ -26,7 +26,8 @@ cnt = M.competition.value_counts()
 print('=== match counts against Cricsheet\'s published counts ===')
 for comp, n in ({} if WOMEN else PUBLISHED).items():                       # women: counts are listed in data/checks_women.txt, checked by eye for now
     have = int(cnt.get(comp, 0))
-    check(f'{comp}: {have} matches', have == n, f'published {n}')
+    # at least the count published on 28 Dec 2026: new matches since then are fine, losing matches is not
+    check(f'{comp}: {have} matches', have >= n, f'published {n} on 28-12-2026')
 print('\nlargest competitions in the data:'); print(cnt.head(25).to_string())
 print('\nby match type and team type:'); print(M.groupby(['match_type', 'team_type']).size().to_string())
 
