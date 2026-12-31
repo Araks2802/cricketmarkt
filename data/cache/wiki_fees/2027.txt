@@ -1299,11 +1299,11 @@ Twelve sets of players were divided based on their specialisation: [[Batting (cr
 | {{cr|ENG}} || {{N/A}} || 75 || [[Rajasthan Royals]] || 720 || {{N/A}}
 |-
 | 76
-! scope="row" | {{sortname|Nikhil|Chaudhary}}
+! scope="row" | {{sortname|Nikhil|Chaudhary|Nikhil Chaudhary (cricketer)}}
 | {{cr|AUS}} || {{N/A}} || 100 || [[Punjab Kings]] || 100 || {{N/A}}
 |-
 | 77
-! scope="row" | {{sortname|Tom|Curran}}
+! scope="row" | {{sortname|Tom|Curran|Tom Curran (cricketer)}}
 | {{cr|ENG}} || 13 || 200 || [[Royal Challengers Bengaluru]] || 200 || {{N/A}}
 |}
 
@@ -1332,7 +1332,7 @@ Twelve sets of players were divided based on their specialisation: [[Batting (cr
 | {{cr|ENG}} || {{N/A}} || 200 || [[Delhi Capitals]] || 2400 || {{N/A}}
 |-
 | 86
-! scope="row" | {{sortname|Spencer|Johnson}}
+! scope="row" | {{sortname|Spencer|Johnson|Spencer Johnson (cricketer)}}
 | {{cr|AUS}} || 12 || 200 || [[Lucknow Super Giants]] || 200 || [[Chennai Super Kings]]
 |}
 
