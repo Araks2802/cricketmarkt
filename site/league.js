@@ -6,6 +6,11 @@
   const btns = document.querySelectorAll('.scopebtns button');
   btns.forEach(b => b.addEventListener('click', () => {
     btns.forEach(x => x.classList.toggle('on', x === b));
-    document.querySelectorAll('.lscope').forEach(s => s.hidden = s.dataset.scope !== b.dataset.scope);
+    document.querySelectorAll('.lscope, .fscope').forEach(s => s.hidden = s.dataset.scope !== b.dataset.scope);
   }));
 })();
+// form page: show the innings behind a row
+document.querySelectorAll('button.more').forEach(b => b.addEventListener('click', () => {
+  const d = b.closest('tr').nextElementSibling, open = d.hidden;
+  d.hidden = !open; b.setAttribute('aria-expanded', open); b.textContent = b.textContent.replace(open ? '▾' : '▴', open ? '▴' : '▾');
+}));

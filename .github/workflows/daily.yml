@@ -9,6 +9,9 @@ on:
     - cron: '47 3 * * *'          # 03:47 UTC (09:17 in India)
     - cron: '47 15 * * *'         # 15:47 UTC (21:17 in India)
   workflow_dispatch:              # plus a "Run workflow" button on the Actions tab
+  push:                           # and whenever code changes: new pages go live without waiting for the schedule
+    branches: [main]
+    paths-ignore: ['data/cache/**', 'data/cache_women/**', '**.md']   # the bot's own cache saves do not start another run
 
 concurrency:
   group: daily-update

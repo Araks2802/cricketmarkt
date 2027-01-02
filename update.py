@@ -33,6 +33,7 @@ def run(gender, mode):
     else:
         print(f'\n[{gender}] no new or changed matches: tables left as they are')
     step('src/photo_credits.py')                                            # new photos get their author and licence (not fatal)
+    step('src/fixtures.py')                                                 # upcoming matches from Wikipedia (not fatal)
     if step('src/news.py'): print(f'[{gender}] news feeds failed: keeping the headlines from the last run')   # never fatal
     f = ROOT / 'data' / f'checks{sfx}.txt'
     with open(f, 'w') as out:

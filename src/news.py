@@ -29,6 +29,10 @@ FEEDS = {'ESPNcricinfo': 'https://www.espncricinfo.com/rss/content/story/feeds/0
          'Indian Express': 'https://indianexpress.com/section/sports/cricket/feed/'}
 if WOMEN: FEEDS = {**FEEDS, 'BBC Sport (women)': 'https://feeds.bbci.co.uk/sport/cricket/womens/rss.xml'}   # the only women's cricket feed that answers
 KEEP_DAYS = 90
+# ABC's feed is all sport (AFL, tennis...): from it, keep only stories about cricket or naming a cricketer
+MIXED = {'ABC Australia'}
+CRICKET_RX = re.compile(r"\b(cricket\w*|cricketers?|T20\w*|Twenty20|BBL|WBBL|Big Bash|Sheffield Shield|Tests?|Ashes|ODIs?|wickets?|IPL|WPL|SA20|"
+                        r"Baggy Green|ball-tampering|sandpaper|Boxing Day Test|MCG Test|SCG Test)\b")
 # a story about women's cricket: the women's site keeps these (and any naming a woman player in full); surname-only tags
 # are used only on the matching site's stories, so 'Perry' in a men's story is never tagged as Ellyse Perry
 WOMEN_RX = re.compile(r"\b[Ww]omen'?s?\b|\bWPL\b|\bWBBL\b|\bWCPL\b|\bWT20\b")
@@ -101,6 +105,10 @@ def main():
     items = sorted((x for x in arch.values() if x['date'] >= cut), key=lambda x: x['date'], reverse=True)
     f.write_text(json.dumps(items, ensure_ascii=False))
     tags = tag_players(items)
+    tagged = {x[0] for x in tags}
+    items = [x for x in items if x['source'] not in MIXED or CRICKET_RX.search(x['title'] + ' ' + x['summary'])]
+    tags = [x for x in tags if x[0] in {i['link'] for i in items}]
+    f.write_text(json.dumps(items, ensure_ascii=False))
     if WOMEN:                                                     # the women's site shows women's stories only
         tagged = {t[0] for t in tags}
         items = [x for x in items if WOMEN_RX.search(x['title'] + ' ' + x['summary']) or x['link'] in tagged]

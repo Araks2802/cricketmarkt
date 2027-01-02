@@ -44,6 +44,15 @@ check('every batter and bowler in the balls is in a team XI', B.batter.isin(PF.p
 nx = PF.groupby(['match_id', 'team']).size()
 check('teams have 11 to 13 players listed (substitutes, concussion and impact players)', nx.between(11, 13).mean() > 0.995, f'{(~nx.between(11, 13)).sum()} team-matches outside 11-13: {nx[~nx.between(11, 13)].value_counts().to_dict()}')
 check('winner is one of the two teams', M[M.winner.notna()].apply(lambda r: r.winner in (r.team1, r.team2), axis=1).all())
+# a club split over two names inside one season (Cricsheet called Warwickshire 'Birmingham Bears' in two 2026 Blast matches): a team with
+# 1-2 matches in a season where the others have 8 or more, unless src/matching.py already merges the two names
+from matching import team_name
+lg = M[~M.competition.str.startswith('T20 International')]
+tm = pd.concat([lg[['competition', 'season', 'team1']].rename(columns={'team1': 't'}), lg[['competition', 'season', 'team2']].rename(columns={'team2': 't'})])
+tm['t'] = [team_name(c, x) for c, x in zip(tm.competition, tm.t)]
+cnt = tm.groupby(['competition', 'season', 't']).size()
+odd = [f'{c} {s}: {t}' for (c, s, t), n in cnt.items() if n <= 2 and cnt.loc[(c, s)].median() >= 8]
+check('no club appears under a second name in a season', not odd, '; '.join(odd))
 print('\nresults:', M.result.value_counts().to_dict())
 print('players with an ESPNcricinfo id:', f"{PF.player.nunique():,} players,", 'checked in players.csv below')
 pl = pd.read_csv(C / 'players.csv', dtype=str)
@@ -71,5 +80,13 @@ if (C / 'ipl_fees.csv').exists():
     print(f'  {len(F):,} auction rows; players bought, retained or traded matched to Cricsheet: {rate:.1%} of {len(paid):,}')
     check('at least 85% of bought, retained or traded players matched', rate >= 0.85, f'{rate:.1%}')
     check('every matched fee points to a real player', F.player_id.dropna().isin(pl.player_id).all())
+    # every auction table row against the page's own cited sentences about the big buys (Wikipedia tables have been wrong before)
+    sys.path.insert(0, str(ROOT / 'src')); import fees_wiki as FW
+    bad = []
+    for txt_f in sorted((ROOT / 'data' / 'cache' / 'wiki_fees').glob('*.txt')):
+        for who, team, cr in FW.prose_claims(txt_f.read_text()):
+            row = F[(F.year == int(txt_f.stem)) & (F.status == 'sold') & (F.wiki_page.fillna('') == who) | (F.year == int(txt_f.stem)) & (F.status == 'sold') & (F.name == who)]
+            if not len(row) or abs(row.price_cr.iloc[0] - cr) > 0.001 or row.team.iloc[0] != team: bad.append(f'{txt_f.stem} {who}')
+    check("big buys named in the page text match the fees table", not bad, ', '.join(bad))
 
 print('\nFAILED CHECKS:', fails if fails else 'none')

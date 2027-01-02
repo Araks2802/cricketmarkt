@@ -60,7 +60,8 @@ def phases(M):
     t20 = pd.cut(B.over, [-1, 5, 14, 19], labels=['Powerplay', 'Middle', 'Death'])
     hun = pd.cut(B.over, [-1, 4, 14, 19], labels=['Powerplay', 'Middle', 'Death'])
     B['phase'] = t20.where(B.competition != 'The Hundred', hun)
-    recent = (pd.Timestamp(M.date.max()) - pd.DateOffset(months=24)).strftime('%Y-%m-%d')
+    today = pd.Timestamp.now(tz='UTC').normalize().tz_localize(None)
+    recent = (today - pd.DateOffset(months=24)).strftime('%Y-%m-%d')
     out = {}
     for lab, x in (('career', B), ('recent', B[B.date >= recent])):
         bat = x[x.wides == 0].assign(out=lambda d: (d.out_player == d.batter).astype(int)) \

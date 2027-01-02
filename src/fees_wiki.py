@@ -148,11 +148,44 @@ def resolve_redirects(titles):
     return known
 
 
+# the page's own sentences about the biggest buys ("... [[Siddharth Joon]] ... was bought by [[Lucknow Super Giants]] for {{INRConvert|19.75|c}}"),
+# each cited to ESPNcricinfo. A table row that disagrees with one of these is wrong somewhere: the sentence wins and the fee is marked disputed.
+PROSE = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\][^\[\]{}]{0,160}?bought by \[\[([^\]|]+)(?:\|[^\]]*)?\]\][^\[\]{}]{0,20}?for \{\{INRConvert\|([\d.]+)\|c")
+
+
+def prose_claims(text):
+    return [(p.strip(), t.strip(), float(v)) for p, t, v in PROSE.findall(text)]
+
+
+# a row whose team is a link to one team shown as another ("[[Sunrisers Hyderabad|Mumbai Indians]]") has been tampered with or
+# mistyped: we cannot tell which is right, so the fee is kept but marked disputed
+PIPED = re.compile(r"sortname\|([^|}]+)\|([^|}]+)\}\}[^\n]*\n\|[^\n]*?\[\[([^\]|]+)\|([^\]]+)\]\]")
+
+
+def apply_prose(rows, text, year, report):
+    teams = set(TEAMS) | set(FRANCHISE)
+    piped = {f'{a.strip()} {b.strip()}' for a, b, t1, t2 in PIPED.findall(text) if t1 in teams and t2 in teams and t1 != t2}
+    for r in rows:
+        if r['name'] in piped:
+            r['prose_fix'] = True
+            report.append(f'  {year} {r["name"]}: the table links one team but shows another: kept as shown ({r.get("team")}), marked disputed')
+    claims = {p: (t, v) for p, t, v in prose_claims(text)}
+    for r in rows:
+        c = claims.get(r.get('wiki_link')) if r['status'] == 'sold' else None
+        if not c: continue
+        team, cr = c
+        if r.get('currency') == 'INR' and abs((r.get('price') or 0) - cr) < 0.001 and r.get('team') == team: continue
+        report.append(f'  {year} {r["name"]}: table says {r.get("team")} {r.get("price")} cr, the page text says {team} {cr} cr (cited): using the text, marked disputed')
+        r.update(team=team, price=cr, currency='INR', prose_fix=True)
+    return rows
+
+
 def main():
     rows, report = [], []
     for f in sorted((CACHE / 'wiki_fees').glob('*.txt')):
         meta = json.loads((CACHE / 'wiki_fees' / f'{f.stem}.json').read_text())
-        r, sk = parse_year(int(f.stem), f.read_text())
+        txt = f.read_text(); r, sk = parse_year(int(f.stem), txt)
+        r = apply_prose(r, txt, int(f.stem), report)
         for x in r: x['source'] = f"https://en.wikipedia.org/w/index.php?title={meta['title'].replace(' ', '_')}&oldid={meta['revid']}"
         rows += r; report.append(f'{f.stem}: {len(r)} rows ' + str(pd.DataFrame(r).groupby("status").size().to_dict() if r else {}) + (f' skipped {sk}' if sk else ''))
     F = pd.DataFrame(rows)
@@ -182,11 +215,13 @@ def main():
     F['match'] = F.match.fillna('no match')
     F['price_cr'] = F.price.where(F.currency == 'INR'); F['price_usd'] = F.price.where(F.currency == 'USD')
     F['base_cr'] = F.base_price.where(F.currency == 'INR'); F['base_usd'] = F.base_price.where(F.currency == 'USD')
-    out = F[['year', 'status', 'name', 'team', 'price_cr', 'price_usd', 'base_cr', 'base_usd', 'player_id', 'match', 'wiki_page', 'source']]
+    F['prose_fix'] = F.get('prose_fix', pd.Series(False, index=F.index)).fillna(False).astype(bool)
+    out = F[['year', 'status', 'name', 'team', 'price_cr', 'price_usd', 'base_cr', 'base_usd', 'player_id', 'match', 'wiki_page', 'source', 'prose_fix']]
     out = out.drop_duplicates(['year', 'status', 'name', 'team'])
     disp = ROOT / 'data' / 'checked' / 'fees_disputed.csv'          # rows where another public source gives a different figure
     flag = set(map(tuple, pd.read_csv(disp)[['year', 'status', 'player_id']].astype(str).values)) if disp.exists() else set()
-    out['disputed'] = [ (str(y), s_, str(p_)) in flag for y, s_, p_ in zip(out.year, out.status, out.player_id) ]
+    out['disputed'] = [(str(y), s_, str(p_)) in flag or pf for y, s_, p_, pf in zip(out.year, out.status, out.player_id, out.prose_fix)]
+    out = out.drop(columns=['prose_fix'])
     out.to_csv(C / 'ipl_fees.csv', index=False)
     out[out.player_id.isna()].to_csv(C / 'ipl_fees_unmatched.csv', index=False)
     rate = out.player_id.notna().mean()

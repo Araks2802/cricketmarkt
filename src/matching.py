@@ -12,6 +12,15 @@ def norm(s):
 # Cricsheet's franchise names over the years, as one name each (to compare with the buying team)
 FRANCHISE = {'Delhi Daredevils': 'Delhi Capitals', 'Kings XI Punjab': 'Punjab Kings', 'Royal Challengers Bangalore': 'Royal Challengers Bengaluru',
              'Rising Pune Supergiants': 'Rising Pune Supergiant'}
+# the same club under a new name, by competition: one name on the site, the one it uses now
+TEAM_ALIAS = {'Indian Premier League': FRANCHISE, "Women's Premier League": {'Royal Challengers Bangalore': 'Royal Challengers Bengaluru'},
+              'T20 Blast': {'Birmingham Bears': 'Warwickshire'},
+              'Syed Mushtaq Ali Trophy': {'Kerala': 'Keralam'},
+              'The Hundred': {'Oval Invincibles': 'MI London', 'Manchester Originals': 'Manchester Super Giants', 'Northern Superchargers': 'Sunrisers Leeds'}}
+
+
+def team_name(comp, team):
+    return TEAM_ALIAS.get(comp, {}).get(team, team)
 
 
 def squad_match(auction_name, squad, D):

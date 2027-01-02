@@ -8,7 +8,7 @@ A percentile of 85 means he is better than 85% of the group on that measure (for
 lower is better and the percentile is turned round so that higher is always better). Phase measures need 60+ balls in that phase.
 
 Against par: each ball is compared with the average ball in the same competition, season and phase (all batters or bowlers there).
-T20Is are split three ways for this: matches between two top-15 nations, top-15 v the rest, and the rest against each other.
+T20Is are split three ways for this: matches between two top nations (top 15 men, top 8 women), top v the rest, and the rest against each other.
   * runs above par per 100 balls (batting): his runs minus what the average batter scored off the same number of balls in those spots;
   * dismissals vs par (batting): how much less often than par he gets out, in %;
   * runs saved per 4 overs and wickets above par per 4 overs (bowling), the same way.
@@ -161,14 +161,25 @@ SCOPES = [('all', 'All competitions', 1.0), ('ipl', 'WPL only' if WOMEN else 'IP
 PERIODS = [('12m', 'Last 12 months', 0.5), ('24m', 'Last 24 months', 1.0), ('career', 'Career', 3.0)]
 PACE = ('Right-arm pace', 'Left-arm pace')
 MIN_YEAR = 150
+MAIN_COMPS = set(FRANCHISE_LEAGUES) | {'Syed Mushtaq Ali Trophy', 'T20 Blast', 'Super Smash', 'CSA T20 Challenge', "Women's Super Smash",
+                                     'Charlotte Edwards Cup', 'Vitality Blast Women', "Women's Cricket Super League", 'The Hundred'}
+POS = ['Openers', 'Top and middle order', 'Finishers', 'Tail (9-11)']
+MIN_FORM = {'bat': (60, 200), 'bowl': (60, 200)} if WOMEN else {'bat': (100, 300), 'bowl': (90, 300)}   # balls: last 3 months, the 2 years before
 
 
-def top_nations(M, n=15):
-    """The 12 ICC full members plus the associates with most T20Is against them in the last five years."""
+TODAY = pd.Timestamp.now(tz='UTC').normalize().tz_localize(None)       # "last 12 months" counts back from today, not from the latest match
+N_TOP = 8 if WOMEN else 15                                                 # women: the top 8 nations; men: the top 15
+
+
+def top_nations(M, n=N_TOP):
+    """Men: the 12 ICC full members plus the associates with most T20Is against them in the last five years.
+    Women: the established top eight."""
     t = M[M.competition == 'T20 International']
     t = t[t.date >= str(int(M.date.max()[:4]) - 5)]
     played = set(t.team1) | set(t.team2)
     fms = [c for c in FULL_MEMBERS if c in played]                 # Afghanistan's women do not play: their place goes to an associate
+    if WOMEN:                                                       # the established top eight of women's cricket
+        return ['Australia', 'England', 'India', 'New Zealand', 'South Africa', 'West Indies', 'Sri Lanka', 'Pakistan']
     fm = set(fms)
     vs = pd.concat([t.team1[t.team2.isin(fm)], t.team2[t.team1.isin(fm)]])
     assoc = vs[~vs.isin(fm)].value_counts()
@@ -202,7 +213,7 @@ def compute(M, PF, D, teamfix):
     B['par_o'] = B.outb.groupby(keys).transform('sum') / fb.groupby(keys).transform('sum') * fb
     B['par_c'] = B.conc.groupby(keys).transform('sum') / B.legal.groupby(keys).transform('sum') * B.legal       # par for each legal ball bowled
     B['par_w'] = B.bwk.groupby(keys).transform('sum') / B.legal.groupby(keys).transform('sum') * B.legal
-    last = pd.Timestamp(M.date.max())
+    last = TODAY
     recent_from = (last - pd.DateOffset(months=24)).strftime('%Y-%m-%d')
     year_from = (last - pd.DateOffset(months=12)).strftime('%Y-%m-%d')
     R = B[B.date >= recent_from]; Y = B[B.date >= year_from]
@@ -239,7 +250,10 @@ def compute(M, PF, D, teamfix):
     B['opp_bat'] = [fix[(c, t)] for c, t in zip(B.competition, B.bowl_team)]      # the side he was batting against
     B['opp_bowl'] = [fix[(c, t)] for c, t in zip(B.competition, B.bat_team)]
     faced = B[B.wides == 0]
-    mk = ['competition', 'year', 'phase']
+    # rb = how recent: 0 = last 12 months, 1 = 12-24 months ago, 2 = older (counted back from today), for 'last 2 years' questions
+    B['rb'] = np.where(B.date >= year_from, 0, np.where(B.date >= recent_from, 1, 2))
+    faced = B[B.wides == 0]
+    mk = ['competition', 'year', 'phase', 'rb']
     mb = faced.groupby(['batter', *mk, 'opp_bat', 'btype']).agg(balls=('is0', 'size'), runs=('runs_bat', 'sum'), dots=('is0', 'sum'),
                                                                  fours=('is4', 'sum'), sixes=('is6', 'sum'))
     ob = B[B.outme == 1].groupby(['batter', *mk, 'opp_bat', 'btype']).size().rename('outs')
@@ -263,39 +277,90 @@ def compute(M, PF, D, teamfix):
                                                      fours=('is4', 'sum'), sixes=('is6', 'sum'), par=('par_c', 'sum'))
         splits[per] = (bt, bw)
 
-    # ---- roles: for each period and competition scope, batting by position and against pace/spin, bowling by phase
-    scope_mask = {'all': pd.Series(True, index=B.index), 'ipl': B.competition == MAIN_LEAGUE,
-                  'fr': B.competition.isin(FRANCHISE_LEAGUES), 'intl': B.topintl}
+    # ---- roles: rows the Roles page adds up in the browser, so any mix of competitions can be picked.
+    # T20Is are split into matches between two top nations and the rest, so "top-nation T20Is" can be picked on its own.
+    B['rcomp'] = B.competition.where(~intl, np.where(B.topintl, f'T20 International (top {N_TOP} v top {N_TOP})', 'T20 International (others)'))
+    B['posi'] = B.posg.map({p: k for k, p in enumerate(POS)}).astype(int)
+    B['pacei'] = B.pace.map({'Against pace': 0, 'Against spin': 1}).fillna(2).astype(int)
+    B['phi'] = B.phase.map({p: k for k, p in enumerate(PHASES)}).astype(int)
     roles = {}
-    for per, plab, pk in PERIODS:
-        pm = B.date >= {'12m': year_from, '24m': recent_from, 'career': '0'}[per]
-        for sc, slab, sk in SCOPES:
-            x = B[pm & scope_mask[sc]]
-            out = {}
-            f = x[x.wides == 0]
-            for col, labs, minb in (('posg', [(l, m) for l, _, m in ROLES_BAT], None), ('pace', [('Against pace', 300), ('Against spin', 200)], None)):
-                g = f.groupby([col, 'batter']).agg(balls=('is0', 'size'), runs=('runs_bat', 'sum'), bnds=('isb', 'sum'), inns=('match_id', 'nunique'), par=('par_r', 'sum'))
-                o = x[x.outme == 1].groupby([col, 'batter']).size()
-                g['outs'] = o.reindex(g.index).fillna(0)
-                g['sr'] = 100 * g.runs / g.balls; g['avg'] = g.runs / g.outs.where(g.outs > 0); g['rap'] = 100 * (g.runs - g.par) / g.balls
-                g['bnd'] = 100 * g.bnds / g.balls
-                for lab, m in labs:
-                    if lab not in g.index.get_level_values(0): out[lab] = g.iloc[:0].droplevel(0); continue
-                    t = g.xs(lab, level=0)
-                    out[lab] = t[t.balls >= m * pk * sk].sort_values('runs', ascending=False)
-            g = x.groupby(['phase', 'bowler']).agg(balls=('legal', 'sum'), runs=('conc', 'sum'), wkts=('bwk', 'sum'), dots=('bdot', 'sum'),
-                                                   inns=('match_id', 'nunique'), pc=('par_c', 'sum'))
-            g['econ'] = 6 * g.runs / g.balls.where(g.balls > 0); g['bpw'] = g.balls / g.wkts.where(g.wkts > 0)
-            g['dot'] = 100 * g.dots / g.balls.where(g.balls > 0); g['rsv'] = 24 * (g.pc - g.runs) / g.balls.where(g.balls > 0)
-            for p in PHASES:
-                t = g.xs(p, level=0) if p in g.index.get_level_values(0) else g.iloc[:0].droplevel(0)
-                out[f'{p} bowlers'] = t[t.balls >= (240 if p != 'Death' else 180) * pk * sk].sort_values(['wkts', 'econ'], ascending=[False, True])
-            roles[(per, sc)] = out
+    for per, x in (('12m', B[B.date >= year_from]), ('24m', B[B.date >= recent_from]), ('career', B)):
+        f = x[x.wides == 0]
+        # batting: per batter, competition and position; balls, runs, outs, dots, 4s, 6s, par for pace / spin / unknown bowling
+        g = f.groupby(['batter', 'rcomp', 'posi', 'pacei']).agg(b=('is0', 'size'), r=('runs_bat', 'sum'), d=('is0', 'sum'), f4=('is4', 'sum'), s6=('is6', 'sum'), p=('par_r', 'sum'))
+        g['o'] = x[x.outme == 1].groupby(['batter', 'rcomp', 'posi', 'pacei']).size().reindex(g.index).fillna(0)
+        g = g[['b', 'r', 'o', 'd', 'f4', 's6', 'p']].unstack('pacei', fill_value=0)
+        inns = f.groupby(['batter', 'rcomp', 'posi']).match_id.nunique()
+        bat_rows = []
+        for (pid, comp, pos), r in g.iterrows():
+            vals = []
+            for pk in (0, 1, 2):
+                vals += [int(r.get((c, pk), 0)) if c != 'p' else round(float(r.get((c, pk), 0)), 1) for c in ('b', 'r', 'o', 'd', 'f4', 's6', 'p')]
+            bat_rows.append([pid, comp, int(pos), int(inns.get((pid, comp, pos), 0)), *vals])
+        # bowling: per bowler, competition and phase; balls, runs, wickets, dots, 4s, 6s, par; and innings per competition
+        w = x.groupby(['bowler', 'rcomp', 'phi']).agg(b=('legal', 'sum'), r=('conc', 'sum'), w=('bwk', 'sum'), d=('bdot', 'sum'), f4=('is4', 'sum'), s6=('is6', 'sum'), p=('par_c', 'sum'))
+        w = w[(w.b > 0) | (w.r > 0)]
+        winn = x.groupby(['bowler', 'rcomp']).match_id.nunique()
+        bowl_rows = [[pid, comp, int(ph), int(r.b), int(r.r), int(r.w), int(r.d), int(r.f4), int(r.s6), round(float(r.p), 1)] for (pid, comp, ph), r in w.iterrows()]
+        roles[per] = dict(bat=bat_rows, bowl=bowl_rows, binns=winn)
+
+    # ---- grounds: pace against spin at each ground, the last five years (the ground is the part of Cricsheet's venue before the comma)
+    vkey = M.venue.fillna('').str.split(',').str[0].str.strip()
+    B['vkey'] = B.match_id.map(dict(zip(M.match_id, vkey)))
+    v5 = B[B.date >= (last - pd.DateOffset(years=5)).strftime('%Y-%m-%d')]
+    venue_ps = v5[v5.pace != ''].groupby(['vkey', 'pace']).agg(balls=('legal', 'sum'), runs=('conc', 'sum'), wkts=('bwk', 'sum'))
+
+    # ---- head to head: every batter against every bowler he has faced (career)
+    h = faced.groupby(['batter', 'bowler']).agg(b=('is0', 'size'), r=('runs_bat', 'sum'), d=('is0', 'sum'), f4=('is4', 'sum'), s6=('is6', 'sum'), last=('date', 'max'))
+    h['o'] = B[(B.bwk == 1) & (B.out_player == B.batter)].groupby(['batter', 'bowler']).size().reindex(h.index).fillna(0).astype(int)
+    h2h = h.reset_index()
+
+    # ---- form: the last 3 months against the two years before them, in runs (batting) or runs saved (bowling) against par
+    form_from = (last - pd.DateOffset(months=3)).strftime('%Y-%m-%d'); base_from = (last - pd.DateOffset(months=27)).strftime('%Y-%m-%d')
+    # form counts getting out too: a dismissal costs (and a wicket is worth) the runs an average batter makes per wicket in that
+    # competition and season ("runs per wicket"), on top of the runs scored or saved against par
+    keys2 = [B.pkey, B.season]
+    rpw = B.runs_bat.groupby(keys2).transform('sum') / B.outme.groupby(keys2).transform('sum').where(lambda v: v > 0)
+    fb2 = (B.wides == 0).astype(int)
+    par_om = B.outme.groupby([B.pkey, B.season, B.phase]).transform('sum') / fb2.groupby([B.pkey, B.season, B.phase]).transform('sum')
+    B['bimp'] = (B.runs_bat - B.par_r - (B.outme - par_om * fb2) * rpw.fillna(25)).where(B.wides == 0)
+    B['wimp'] = (B.par_c - B.conc) + (B.bwk - B.par_w) * rpw.fillna(25)
+
+    def rate(x, kind):
+        if kind == 'bat':
+            f = x[x.wides == 0]; g = f.groupby('batter')
+            o = x[x.outme == 1].groupby('batter').size()
+            t = pd.DataFrame({'balls': g.size(), 'runs': g.runs_bat.sum(), 'inns': g.match_id.nunique(), 'v': 100 * g.bimp.sum() / g.size()})
+            t['outs'] = o.reindex(t.index).fillna(0); return t
+        g = x.groupby('bowler')
+        return pd.DataFrame({'balls': g.legal.sum(), 'runs': g.conc.sum(), 'wkts': g.bwk.sum(), 'inns': g.match_id.nunique(),
+                             'v': 24 * g.wimp.sum() / g.legal.sum().where(g.legal.sum() > 0)})
+    form = {}
+    cut = MIN_FORM
+    main_mask = B.competition.isin(MAIN_COMPS) | B.topintl
+    for kind, scope in (('bat', 'all'), ('bowl', 'all'), ('bat', 'main'), ('bowl', 'main')):
+        X = B if scope == 'all' else B[main_mask]
+        now = rate(X[X.date >= form_from], kind); base = rate(X[(X.date >= base_from) & (X.date < form_from)], kind)
+        t = now.join(base, lsuffix='_now', rsuffix='_base', how='inner')
+        t = t[(t.balls_now >= cut[kind][0]) & (t.balls_base >= cut[kind][1])]
+        t['change'] = t.v_now - t.v_base
+        # monthly trend for the small line: the last 12 months, one point per month he played
+        y = X[X.date >= year_from].assign(mo=lambda d: d.date.str[:7])
+        who = 'batter' if kind == 'bat' else 'bowler'
+        y = y[y[who].isin(t.index)]
+        if kind == 'bat':
+            yf = y[y.wides == 0]; m = yf.groupby([who, 'mo']).agg(n=('is0', 'size'), i=('bimp', 'sum')); m['v'] = 100 * m.i / m.n
+        else:
+            m = y.groupby([who, 'mo']).agg(n=('legal', 'sum'), i=('wimp', 'sum')); m['v'] = 24 * m.i / m.n.where(m.n > 0)
+        m = m[m.n >= 12]
+        t['trend'] = pd.Series({pid: [[mo, round(float(v), 1)] for mo, v in g.droplevel(0).v.items()] for pid, g in m.groupby(level=0)})
+        form[(kind, scope)] = t
+    form_dates = (form_from, base_from)
 
     return dict(scoring=scoring, outs=outs, wk=wk, bat=bat, bat_pct=bat_pct, bowl=bowl, bowl_pct=bowl_pct,
                 cbat=cbat, cbat_pct=cbat_pct, cbowl=cbowl, cbowl_pct=cbowl_pct, ybat=ybat, ybat_pct=ybat_pct, ybowl=ybowl, ybowl_pct=ybowl_pct,
                 form_bat=fyb, form_bowl=fyw, splits=splits, top_nations=TOP, btype=btype, bhand=bhand,
-                mbat=mb.set_index('batter').sort_index(), mbowl=mw.set_index('bowler').sort_index(), roles=roles,
+                mbat=mb.set_index('batter').sort_index(), mbowl=mw.set_index('bowler').sort_index(), roles=roles, h2h=h2h, form=form, form_dates=form_dates, venue_ps=venue_ps,
                 recent_from=recent_from, year_from=year_from, n_bat=len(bat), n_bowl=len(bowl), n_cbat=len(cbat), n_cbowl=len(cbowl), gsize={k: d.grp.value_counts().to_dict() for k, d in (('bat', bat), ('bowl', bowl), ('cbat', cbat), ('cbowl', cbowl), ('ybat', ybat), ('ybowl', ybowl))},
                 n_ybat=len(ybat), n_ybowl=len(ybowl))
 
