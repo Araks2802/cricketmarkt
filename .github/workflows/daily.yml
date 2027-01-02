@@ -4,7 +4,10 @@ name: Daily update
 
 on:
   schedule:
-    - cron: '30 3 * * *'          # 03:30 UTC every day (09:00 in India)
+    # twice a day, at odd minutes: GitHub delays or drops scheduled runs when busy (especially on the hour), so one missed run
+    # does not leave the site a day behind. A run with nothing new takes a few minutes.
+    - cron: '47 3 * * *'          # 03:47 UTC (09:17 in India)
+    - cron: '47 15 * * *'         # 15:47 UTC (21:17 in India)
   workflow_dispatch:              # plus a "Run workflow" button on the Actions tab
 
 concurrency:
